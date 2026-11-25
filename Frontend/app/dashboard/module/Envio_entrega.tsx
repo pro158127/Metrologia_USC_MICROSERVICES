@@ -99,7 +99,6 @@ const GestionPanel: React.FC<{
   const [enviando, setEnviando] = useState(false);
   const [firmando, setFirmando] = useState(false);
   const [viewer, setViewer] = useState<{ url: string | null; titulo: string } | null>(null);
-  const [correoCorregido, setCorreoCorregido] = useState<string | null>(null);
   const [confirmarNoRecibido, setConfirmarNoRecibido] = useState(false);
   const { can } = usePermissions();
   const puedeMarcarPagada = can("entrega_y_envio", "marcar_ot_pagada");
@@ -180,7 +179,7 @@ const GestionPanel: React.FC<{
 
   const handleEnviar = useCallback(async () => {
     setEnviando(true);
-    const res = await enviarCertificadosCotizacion(idCotizacion, correoCorregido?.trim() || undefined, confirmarNoRecibido);
+    const res = await enviarCertificadosCotizacion(idCotizacion, confirmarNoRecibido);
     setEnviando(false);
     setConfirmarNoRecibido(false);
     if (!res.ok) {
@@ -191,26 +190,28 @@ const GestionPanel: React.FC<{
     onToast(`✅ ${res.message ?? "Certificados enviados."}`);
     recargar();
     onRefresh();
-  }, [idCotizacion, correoCorregido, confirmarNoRecibido, onToast, recargar, onRefresh]);
+  }, [idCotizacion, confirmarNoRecibido, onToast, recargar, onRefresh]);
 
   const todosAprobados = docs?.todosAprobados ?? false;
   const entregaCompleta = docs?.entregaCompleta ?? false;
   const tieneComprobante = (docs?.comprobantes?.length ?? 0) > 0;
   const selladoPendiente = docs?.selladoPendiente ?? [];
-  const ultimoCorreo = docs?.ultimoCorreo;
-  const confirmacionPendiente = ultimoCorreo?.estado === "RESULTADO_INCIERTO";
-  const envioPendiente = ultimoCorreo?.estado === "PENDIENTE" || ultimoCorreo?.estado === "EN_PROCESO";
+  const ultimoCorreoCertificados = docs?.ultimoCorreoCertificados;
+  const ultimoCorreoFactura = docs?.ultimoCorreoFactura;
+  const estadosCorreo = [ultimoCorreoCertificados?.estado, ultimoCorreoFactura?.estado];
+  const confirmacionPendiente = estadosCorreo.includes("RESULTADO_INCIERTO");
+  const envioPendiente = estadosCorreo.some((estado) => estado === "PENDIENTE" || estado === "EN_PROCESO");
   useEffect(() => {
     if (!confirmacionPendiente && !envioPendiente) return;
     const timer = window.setInterval(recargar, 5000);
     return () => window.clearInterval(timer);
   }, [confirmacionPendiente, envioPendiente, recargar]);
-  const correoDestino = correoCorregido ?? (
-    ultimoCorreo?.estado === "ENVIADO" ? ultimoCorreo.destinatario : docs?.correo
-  ) ?? "";
+  const correoDestino = docs?.correo ?? "";
+  const correoFacturaDestino = docs?.correoFactura ?? "";
   const puedeEnviar = todosAprobados && selladoPendiente.length === 0 && tieneComprobante &&
     !envioPendiente && (!confirmacionPendiente || confirmarNoRecibido) &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoDestino.trim());
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoDestino.trim()) &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoFacturaDestino.trim());
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40">
@@ -396,30 +397,47 @@ const GestionPanel: React.FC<{
               {/* Enviar */}
               {puedeEnviarCertificados && (
                 <div className="space-y-2">
-                  {ultimoCorreo?.error && (
+                  {ultimoCorreoCertificados?.estado === "FALLIDO" && ultimoCorreoCertificados.error && (
                     <p role="status" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
-                      {ultimoCorreo.destinatario} · {ultimoCorreo.error}
+                      No se pudo enviar los certificados a {ultimoCorreoCertificados.destinatario}. {ultimoCorreoCertificados.error} Edite en Órdenes OT el correo para envío de certificados y vuelva aquí para reintentar.
+                    </p>
+                  )}
+                  {ultimoCorreoFactura?.estado === "FALLIDO" && ultimoCorreoFactura.error && (
+                    <p role="status" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                      No se pudo enviar la factura a {ultimoCorreoFactura.destinatario}. {ultimoCorreoFactura.error} Edite en Órdenes OT el correo para envío de factura y vuelva aquí para reintentar.
                     </p>
                   )}
                   {confirmacionPendiente && (
                     <label className="flex items-center gap-2 text-xs text-slate-700">
                       <input type="checkbox" checked={confirmarNoRecibido}
                         onChange={(event) => setConfirmarNoRecibido(event.target.checked)} disabled={enviando} />
-                      Confirmé con el destinatario que no recibió el correo.
+                      Confirmé que el destinatario no recibió el correo que quedó con resultado incierto.
                     </label>
                   )}
                   <label className="block text-xs font-semibold text-slate-600" htmlFor="correo-envio-certificados">
-                    Correo para certificados
+                    Correo de certificados guardado en Orden OT
                   </label>
                   <input
                     id="correo-envio-certificados"
-                    type="email"
+                    type="text"
                     value={correoDestino}
-                    onChange={(event) => setCorreoCorregido(event.target.value)}
-                    disabled={enviando}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                    placeholder="correo@ejemplo.com"
+                    readOnly
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600"
                   />
+                  <label className="block text-xs font-semibold text-slate-600" htmlFor="correo-envio-factura">
+                    Correo de factura guardado en Orden OT
+                  </label>
+                  <input id="correo-envio-factura" type="text" value={correoFacturaDestino} readOnly
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600" />
+                  <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
+                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
+                      Estado certificados: <strong>{ultimoCorreoCertificados?.estado?.replaceAll("_", " ") ?? "Sin envío"}</strong>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
+                      Estado factura: <strong>{ultimoCorreoFactura?.estado?.replaceAll("_", " ") ?? "Sin envío"}</strong>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">Los certificados y la factura salen en correos separados. Si alguno falla, corrija su campo en Orden OT y vuelva a intentar; los correos ya aceptados no se duplican.</p>
                 <button
                   onClick={handleEnviar}
                   disabled={!puedeEnviar || enviando}
@@ -430,8 +448,8 @@ const GestionPanel: React.FC<{
                   }`}
                 >
                   {enviando ? <RefreshCw size={15} className="animate-spin" /> : <Send size={15} />}
-                  {enviando || envioPendiente ? "Enviando..." : ultimoCorreo?.estado === "FALLIDO"
-                    ? "Reintentar envío" : ultimoCorreo?.estado === "ENVIADO" ? "Confirmar despacho" : "Enviar certificados al cliente"}
+                  {enviando || envioPendiente ? "Enviando..." : estadosCorreo.includes("FALLIDO")
+                    ? "Reintentar envíos pendientes" : estadosCorreo.every((estado) => estado === "ENVIADO") ? "Confirmar despacho" : "Enviar certificados y factura"}
                 </button>
                 </div>
               )}

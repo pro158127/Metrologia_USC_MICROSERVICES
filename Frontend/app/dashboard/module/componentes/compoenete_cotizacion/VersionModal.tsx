@@ -1,5 +1,6 @@
 'use client';
 
+import { CampoMonetarioCOP } from "@/app/dashboard/components/CampoMonetarioCOP";
 import React, { useMemo, useState } from "react";
 import { X, ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import type {
@@ -325,13 +326,7 @@ export const VersionModal: React.FC<VersionModalProps> = ({
                 </div>
                 <div className="flex justify-between items-center text-slate-500 font-medium text-xs">
                   <span>Viáticos:</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={modalViaticos}
-                    onChange={(e) => setModalViaticos(parseFloat(e.target.value) || 0)}
-                    className="w-24 p-1.5 border border-slate-200 bg-white rounded-lg font-mono text-right font-bold text-slate-700 outline-none"
-                  />
+                  <CampoMonetarioCOP etiqueta="Viáticos" value={modalViaticos} onChange={setModalViaticos} className="w-36 sm:w-44" />
                 </div>
                 <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-xs font-bold text-slate-800">
                   <span>Total versión:</span>

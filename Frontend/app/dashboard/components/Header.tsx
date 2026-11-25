@@ -2,9 +2,9 @@
 
 import { useDbActions,useDbTable,useRevisionTablas } from "@/app/componets/tables_recharge";
 import type RealtimeTablesState from "@/tipos/store";
-import { ChevronDown,Menu,Ruler } from "lucide-react";
+import { ChevronDown,Menu,Ruler,X } from "lucide-react";
 import { useSession } from "next-auth/react";
-import { useEffect,useState } from "react";
+import { useEffect,useId,useRef,useState } from "react";
 
 
 import {
@@ -24,6 +24,27 @@ const priorityStyles: Record<string, { bg: string; text: string; label: string }
 
 export default function NotificationCenter() {
   const [showPanel, setShowPanel] = useState(false);
+  const idPanel = useId();
+  const contenedor = useRef<HTMLDivElement>(null);
+  const campana = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!showPanel) return;
+    const cerrarFuera = (evento: PointerEvent) => {
+      if (evento.target instanceof Node && !contenedor.current?.contains(evento.target)) setShowPanel(false);
+    };
+    const cerrarConEscape = (evento: KeyboardEvent) => {
+      if (evento.key !== "Escape") return;
+      setShowPanel(false);
+      campana.current?.focus();
+    };
+    document.addEventListener("pointerdown", cerrarFuera);
+    document.addEventListener("keydown", cerrarConEscape);
+    return () => {
+      document.removeEventListener("pointerdown", cerrarFuera);
+      document.removeEventListener("keydown", cerrarConEscape);
+    };
+  }, [showPanel]);
   const notificaciones = useDbTable("notificaciones");
   const { setDbState } = useDbActions();
   const { data: session } = useSession();
@@ -148,11 +169,15 @@ export default function NotificationCenter() {
   };
 
   return (
-<div className="relative inline-block text-left">
+<div ref={contenedor} className="inline-block text-left sm:relative">
       {/* Botón de la Campana con Contador */}
       <button
-        onClick={() => setShowPanel(!showPanel)}
-        className="relative p-2 text-gray-600 hover:text-gray-900 focus:outline-none transition-colors duration-200"
+        ref={campana}
+        type="button"
+        aria-expanded={showPanel}
+        aria-controls={idPanel}
+        onClick={() => setShowPanel((abierto) => !abierto)}
+        className="relative p-2 text-gray-600 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600 transition-colors duration-200"
       >
         <span className="sr-only">Ver notificaciones</span>
         <svg
@@ -178,26 +203,33 @@ export default function NotificationCenter() {
 
       {/* Panel Desplegable de Notificaciones */}
       {showPanel && (
-        <div className="absolute right-0 mt-2 w-96 max-h-[500px] flex flex-col bg-white rounded-xl shadow-2xl border border-gray-100 z-50 overflow-hidden transform origin-top-right transition-all">
+        <section id={idPanel} aria-label="Notificaciones"
+          className="absolute inset-x-2 top-full z-50 mt-2 flex max-h-[min(31rem,calc(100dvh_-_5rem))] min-h-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl sm:left-auto sm:right-0 sm:w-96 sm:max-w-[calc(100vw_-_2rem)]">
 
           {/* Cabecera del Panel */}
-          <div className="p-4 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+          <div className="flex shrink-0 items-start justify-between gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2 sm:p-4">
             <div>
               <h3 className="font-semibold text-gray-800 text-sm">Notificaciones</h3>
               <p className="text-xs text-gray-500">Tienes {unreadCount} por leer</p>
             </div>
-            {unreadCount > 0 && (
-              <button
-                onClick={handleMarkAllAsRead}
-                className="text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors"
-              >
-                Marcar todo leído
+            <div className="flex items-center gap-1">
+              {unreadCount > 0 && (
+                <button type="button" onClick={handleMarkAllAsRead}
+                  className="rounded-md px-2 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-600">
+                  Marcar todo leído
+                </button>
+              )}
+              <button type="button" aria-label="Cerrar notificaciones" onClick={() => {
+                setShowPanel(false);
+                campana.current?.focus();
+              }} className="rounded-md p-2 text-slate-600 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-blue-600">
+                <X size={16} />
               </button>
-            )}
+            </div>
           </div>
 
           {/* Cuerpo / Lista de Alertas */}
-          <div className="overflow-y-auto flex-1 divide-y divide-gray-100 max-h-[380px]">
+          <div className="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto overscroll-contain">
             {activeNotifications.length === 0 ? (
               <div className="p-8 text-center text-gray-400 text-sm flex flex-col items-center justify-center gap-2">
                 <svg className="w-8 h-8 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -213,12 +245,12 @@ export default function NotificationCenter() {
                 return (
                   <div
                     key={n.idNotificacion}
-                    className={`p-4 hover:bg-gray-50 flex gap-3 transition-all duration-300 transform ${
+                    className={`px-3 py-2.5 hover:bg-gray-50 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 sm:p-4 transition-all duration-300 transform ${
                       isExiting ? "opacity-0 scale-95 translate-x-4 max-h-0 p-0 overflow-hidden" : "opacity-100"
                     }`}
                   >
                     {/* Indicador de Prioridad Estilizado por ti */}
-                    <div className="flex-shrink-0">
+                    <div className="col-start-1 row-start-1">
                       <span
                         className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider"
                         style={{ backgroundColor: style.bg, color: style.text }}
@@ -228,11 +260,11 @@ export default function NotificationCenter() {
                     </div>
 
                     {/* Contenido de la Alerta */}
-                    <div className="flex-1 min-w-0">
+                    <div className="col-start-1 row-start-2 min-w-0 sm:col-start-2 sm:row-start-1">
                       <p className="text-sm text-gray-700 font-medium break-words leading-snug">
                         {n.mensaje}
                       </p>
-                      <div className="flex items-center gap-2 mt-1.5 text-xs text-gray-400">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 break-all text-xs text-gray-500">
                         <span className="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded font-mono uppercase text-[10px]">
                           {n.modulo}
                         </span>
@@ -242,11 +274,12 @@ export default function NotificationCenter() {
                     </div>
 
                     {/* Botones de Acción Rápidos (Check y Eliminar) */}
-                    <div className="flex flex-col gap-1.5 justify-center">
+                    <div className="col-start-2 row-span-2 row-start-1 flex items-start gap-1 sm:col-start-3 sm:row-span-1 sm:flex-col">
                       <button
                         onClick={() => handleMarkAsRead(n.idNotificacion)}
+                        aria-label="Marcar como leída"
                         title="Marcar como leída"
-                        className="p-1 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded transition-all"
+                        className="grid min-h-10 min-w-10 place-items-center text-gray-500 hover:text-green-600 hover:bg-green-50 rounded transition-all"
                       >
                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
@@ -254,8 +287,9 @@ export default function NotificationCenter() {
                       </button>
                       <button
                         onClick={() => handleDelete(n.idNotificacion)}
+                        aria-label="Eliminar notificación"
                         title="Eliminar permanentemente"
-                        className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-all"
+                        className="grid min-h-10 min-w-10 place-items-center text-gray-500 hover:text-red-600 hover:bg-red-50 rounded transition-all"
                       >
                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -270,7 +304,7 @@ export default function NotificationCenter() {
 
           {/* Pie de Panel (Limpieza de Historial Completo) */}
           {notificaciones.length > 0 && (
-            <div className="p-2.5 bg-gray-50 border-t border-gray-100 text-center">
+            <div className="shrink-0 p-2.5 bg-gray-50 border-t border-gray-100 text-center">
               <button
                 onClick={handleClearAll}
                 className="text-xs text-gray-500 hover:text-red-600 font-medium transition-colors w-full py-1 rounded hover:bg-red-50/50"
@@ -280,7 +314,7 @@ export default function NotificationCenter() {
             </div>
           )}
 
-        </div>
+        </section>
       )}
     </div>
   );
@@ -349,11 +383,7 @@ const inital=getInitials(session?.user?.name)
 <div className="flex items-center gap-2 sm:gap-3 shrink-0">
 
           {/* Notificaciones */}
-          <div className="relative">
-            <NotificationCenter
-
-            />
-          </div>
+          <NotificationCenter />
 
           {/* Menú de Usuario */}
           <div className="relative">

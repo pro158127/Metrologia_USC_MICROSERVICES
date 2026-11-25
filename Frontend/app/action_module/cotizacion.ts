@@ -51,7 +51,6 @@ export async function obtenerEnviosCorreoCotizacion(
 export async function reintentarEnvioCorreoCotizacion(
   idCotizacion: number,
   idEnvio: number,
-  correo?: string,
 ): Promise<ActionResponse<{ idEnvio: number; idJob: string; destinatario: string }>> {
   const perm = await validarPermiso('crear_editar');
   if (!perm.autorizado) return { ok: false, error: perm.error };
@@ -61,11 +60,30 @@ export async function reintentarEnvioCorreoCotizacion(
     return await fastifyRequest<ActionResponse<{ idEnvio: number; idJob: string; destinatario: string }>>(
       session,
       `/api/v1/cotizaciones/${idCotizacion}/envios-correo/${idEnvio}/reintentar`,
-      { method: 'POST', body: correo ? { correo } : {} },
+      { method: 'POST', body: {} },
     );
   } catch (error) {
     if (error instanceof FastifyHttpError) return { ok: false, error: error.message };
     return { ok: false, error: error instanceof Error ? error.message : 'No se pudo reintentar el correo' };
+  }
+}
+
+export async function recuperarEnvioCorreoCotizacion(
+  idCotizacion: number,
+): Promise<ActionResponse<{ idJob: string }>> {
+  const perm = await validarPermiso('enviar_al_cliente');
+  if (!perm.autorizado) return { ok: false, error: perm.error };
+  const session = await auth();
+  if (!session?.user) return { ok: false, error: 'No autenticado' };
+  try {
+    return await fastifyRequest<ActionResponse<{ idJob: string }>>(
+      session,
+      `/api/v1/cotizaciones/${idCotizacion}/envios-correo/recuperar`,
+      { method: 'POST', body: {} },
+    );
+  } catch (error) {
+    if (error instanceof FastifyHttpError) return { ok: false, error: error.message };
+    return { ok: false, error: error instanceof Error ? error.message : 'No se pudo recuperar el envío' };
   }
 }
 

@@ -2,7 +2,6 @@ import { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
-import { PDFDocument } from 'pdf-lib';
 import { AppError } from '../lib/errors.js';
 import { assertAnyPermission, assertPermission } from '../lib/permissions.js';
 import { composeCertificate } from '../services/pdf-stamper.service.js';
@@ -13,7 +12,7 @@ import {
   getSignedObjectUrl,
   uploadBuffer,
 } from '../lib/minioClient.js';
-import { getRedisConnection, getStampPdfQueue } from '../lib/queue/queue.js';
+import { getStampPdfQueue } from '../lib/queue/queue.js';
 import { evaluarSellosOperativos } from '../services/sellos-readiness.service.js';
 import {
   idParamSchema,
@@ -32,38 +31,6 @@ import {
 const ALLOWED_MIMETYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
 const TEMPLATE_PREFIX = 'plantillas-sellos/';
 const TEMP_INPUT_PREFIX = 'temp-inputs/';
-const PAGE_SIZE_CACHE_PREFIX = 'sello:pagesize:';
-const PAGE_SIZE_CACHE_TTL = 24 * 60 * 60;
-
-async function tamanoPaginaPdf(buffer: Buffer): Promise<{ width: number; height: number } | null> {
-  try {
-    const doc = await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false });
-    const page = doc.getPage(0);
-    const { width, height } = page.getSize();
-    return { width, height };
-  } catch {
-    return null;
-  }
-}
-
-async function resolverTamanoPagina(
-  selloId: number,
-  templatePdfKey: string | null
-): Promise<{ width: number; height: number } | null> {
-  if (!templatePdfKey) return null;
-  try {
-    const redis = getRedisConnection();
-    const cacheKey = `${PAGE_SIZE_CACHE_PREFIX}${selloId}:${templatePdfKey}`;
-    const cached = await redis.get(cacheKey);
-    if (cached) return JSON.parse(cached) as { width: number; height: number };
-    const buffer = await getObjectBuffer(templatePdfKey);
-    const size = await tamanoPaginaPdf(buffer);
-    if (size) await redis.set(cacheKey, JSON.stringify(size), 'EX', PAGE_SIZE_CACHE_TTL);
-    return size;
-  } catch {
-    return null;
-  }
-}
 
 function parseJsonField<T>(value: string | undefined, fallback: T): T {
   if (value === undefined || value === null || value === '') return fallback;
@@ -83,8 +50,10 @@ async function conUrlFirmada(dto: PlantillaSelloDto): Promise<PlantillaSelloDto>
       templatePdfUrl = null;
     }
   }
-  const size = await resolverTamanoPagina(dto.id, dto.templatePdfKey);
-  return { ...dto, templatePdfUrl, templatePdfWidth: size?.width ?? null, templatePdfHeight: size?.height ?? null };
+  // El listado solo necesita la URL firmada. Leer cada PDF de MinIO para
+  // calcular su tamaño hacía que Administración esperara por todos los sellos.
+  // La pantalla obtiene las dimensiones al renderizar el PDF en el navegador.
+  return { ...dto, templatePdfUrl, templatePdfWidth: null, templatePdfHeight: null };
 }
 
 async function readMultipart(
@@ -322,10 +291,6 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
       if (uploadedReplacementKey && existing.TEMPLATE_PDF_KEY && existing.TEMPLATE_PDF_KEY !== uploadedReplacementKey) {
         try { await deleteObject(existing.TEMPLATE_PDF_KEY); } catch { /* conservar el nuevo aunque la limpieza del anterior falle */ }
       }
-      if (uploadedReplacementKey) {
-        try { await getRedisConnection().del(`${PAGE_SIZE_CACHE_PREFIX}${request.params.id}:${existing.TEMPLATE_PDF_KEY}`); } catch { /* la caché se recalculará al vencer */ }
-      }
-
       return {
         ok: true as const,
         data: await conUrlFirmada(plantillaSelloRawToDtoSchema.parse(updated)),

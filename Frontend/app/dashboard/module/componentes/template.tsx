@@ -259,10 +259,7 @@ export default function TemplatesMappingPage() {
       }, {});
 
       const formateo: PlantillaWithVersionResponse[] = load.data.map((p) => {
-        console.log(p.idPlantilla)
-        console.log(p.versiones)
         const ultimaVersion = p.versiones[0];
-        console.log(ultimaVersion,p.idPlantilla)
         return {
           success: true,
           data: {
@@ -293,7 +290,6 @@ export default function TemplatesMappingPage() {
           error: '',
         };
       });
-      console.log(formateo,"esto esssss")
       setTemplates(formateo);
       setSelectedTemplateForHistory(formateo_history);
 
@@ -417,12 +413,10 @@ export default function TemplatesMappingPage() {
         await new Promise((resolve) => setTimeout(resolve, 2000));
 
         const statusRes = await getQuoteStatus(jobId);
-        console.log(statusRes,"AQUI")
         if (statusRes.ok && statusRes.urls) {
           const { estado } = statusRes;
 
           if (estado === 'COMPLETED') {
-            console.log(statusRes.urls.excel,statusRes.urls.url_pdf)
             completado = true;
             toast.dismiss();
             toast.success('¡Generación de Excel completada con éxito!');
@@ -607,7 +601,6 @@ const buildRanges = useCallback((): HighlightRange[] => {
     const pId: number = idPlantilla;
 
     async function load() {
-      console.log("Entro_captor",versionActual,versionId)
 
       setSnapshotLoading(true);
       setSnapshotError(null);

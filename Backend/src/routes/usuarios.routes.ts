@@ -6,6 +6,7 @@ import { assertPermission } from '../lib/permissions.js';
 import { hashPassword, generarContrasenaTemporalSegura } from '../services/password.service.js';
 import { registrarCorreoPendiente } from '../services/email-delivery.service.js';
 import { protegerContenidoCorreo } from '../services/contenido-correo.service.js';
+import { z } from 'zod';
 import {
   actualizarUsuarioBodySchema,
   bitacoraRawToDtoSchema,
@@ -345,12 +346,15 @@ export default async function usuariosRoutes(fastify: FastifyInstance) {
     {
       preHandler: [fastify.authenticate],
       schema: {
+        querystring: z.object({ offset: z.coerce.number().int().min(0).default(0) }),
         response: { 200: respuestaListaBitacoraSchema },
       },
     },
     async (request) => {
       assertPermission(request, 'administracion', 'consultar_bitacora_auditoria');
       const logs = await fastify.prisma.audit_logs.findMany({
+        take: 50,
+        skip: request.query.offset,
         include: { usuarios: { include: { roles: true } } },
         orderBy: { createdAt: 'desc' },
       });

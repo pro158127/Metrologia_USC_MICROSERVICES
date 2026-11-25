@@ -217,7 +217,9 @@ export interface QuotationDetailViewProps {
   onopentable:() => void;
   enviosCorreo: import("@/app/action_module/cotizacion").EnvioCorreoCotizacion[];
   cargandoEnviosCorreo: boolean;
-  onReintentarCorreo: (idEnvio: number, correo: string) => Promise<void>;
+  onReintentarCorreo: (idEnvio: number) => Promise<void>;
+  onRecuperarCorreo: () => Promise<void>;
+  recuperandoCorreo: boolean;
   
 }
 

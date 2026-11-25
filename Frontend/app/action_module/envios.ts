@@ -65,13 +65,13 @@ export interface RespuestaEnvio {
   message?: string;
   error?: string;
   id_job?: string;
+  id_factura_job?: string;
   rutaUrl?: string;
 }
 
 export async function subirComprobante(
   idOT: number,
-  file: File,
-  correo?: string
+  file: File
 ): Promise<RespuestaEnvio> {
   try {
     const session = await auth();
@@ -79,7 +79,7 @@ export async function subirComprobante(
     form.append('comprobante', file, file.name);
     const res = await fastifyRequest<{ ok: boolean; data: { rutaUrl: string } }>(
       session,
-      `/api/v1/ordenes/${idOT}/comprobante${correo ? `?correo=${encodeURIComponent(correo)}` : ''}`,
+      `/api/v1/ordenes/${idOT}/comprobante`,
       { method: 'POST', body: form }
     );
     return { ok: true, rutaUrl: res.data?.rutaUrl };
@@ -89,13 +89,13 @@ export async function subirComprobante(
   }
 }
 
-export async function enviarCertificados(idOT: number, correo?: string): Promise<RespuestaEnvio> {
+export async function enviarCertificados(idOT: number): Promise<RespuestaEnvio> {
   try {
     const session = await auth();
     return await fastifyRequest<RespuestaEnvio>(
       session,
       `/api/v1/ordenes/${idOT}/enviar-certificados`,
-      { method: 'POST', ...(correo && { body: { correo } }) }
+      { method: 'POST', body: {} }
     );
   } catch (error) {
     console.error('Error al enviar certificados:', error);
@@ -118,12 +118,14 @@ export interface CertificadoEnvioCotizacion extends CertificadoEnvio {
 }
 
 export interface DocumentosEnvioCotizacion {
-  ultimoCorreo?: { estado: string; destinatario: string; error: string | null } | null;
+  ultimoCorreoCertificados?: { estado: string; destinatario: string; error: string | null } | null;
+  ultimoCorreoFactura?: { estado: string; destinatario: string; error: string | null } | null;
   idCotizacion: number;
   codigoCotizacion: string | null;
   masterCodigo: string | null;
   cliente: string;
   correo: string | null;
+  correoFactura: string | null;
   todosAprobados: boolean;
   selladoPendiente: string[];
   entregaCompleta: boolean;
@@ -170,14 +172,14 @@ export async function subirComprobanteCotizacion(
 }
 
 export async function enviarCertificadosCotizacion(
-  idCotizacion: number, correo?: string, confirmarNoRecibido?: boolean,
+  idCotizacion: number, confirmarNoRecibido?: boolean,
 ): Promise<RespuestaEnvio> {
   try {
     const session = await auth();
     return await fastifyRequest<RespuestaEnvio>(
       session,
       `/api/v1/cotizaciones/${idCotizacion}/enviar-certificados`,
-      { method: 'POST', body: { correo, confirmarNoRecibido } }
+      { method: 'POST', body: { confirmarNoRecibido } }
     );
   } catch (error) {
     console.error('Error al enviar certificados por cotización:', error);

@@ -232,6 +232,7 @@ export type EmailTemplateType =
   | 'crear_ot'
   | 'actualizacion_ordenes'
   | 'envia_certifiados'
+  | 'envia_factura'
   | 'crear_usuario'
   | 'restablecer_contrasena'
   | 'codigo_recuperacion'

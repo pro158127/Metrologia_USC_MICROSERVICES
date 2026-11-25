@@ -1,4 +1,5 @@
 'use client';
+import { CampoMonetarioCOP } from "@/app/dashboard/components/CampoMonetarioCOP";
 import { obtenerPrecioVigente, precioEnVigencia } from '@/app/lib/vigencia-tarifa';
 import {
 actulzar_tarifa,
@@ -410,17 +411,16 @@ const CatalogFormModal = ({
             </div>
 
             <div className="col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                Precio Vigente (COP) {initialData && <span className="text-blue-500 font-normal">(Crea un nuevo historial al modificar)</span>}
+              <label htmlFor="precio-tarifa" className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Precio vigente {initialData && <span className="text-blue-500 font-normal">(Crea un nuevo historial al modificar)</span>}
               </label>
-              <input
+              <CampoMonetarioCOP
+                id="precio-tarifa"
+                etiqueta="Precio vigente"
                 required
                 disabled={isSaving}
-                type="number"
-                min="0"
-                value={formData.precioVigente || 0}
-                onChange={(e) => setFormData({ ...formData, precioVigente: Number(e.target.value) })}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#5680F9]/20 focus:border-[#5680F9] outline-none font-mono"
+                value={formData.precioVigente ?? 0}
+                onChange={(precioVigente) => setFormData({ ...formData, precioVigente })}
               />
             </div>
 

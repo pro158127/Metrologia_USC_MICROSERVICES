@@ -1,8 +1,9 @@
 'use client';
 
+import { CampoMonetarioCOP } from "@/app/dashboard/components/CampoMonetarioCOP";
 import { obtenerPrecioVigente } from "@/app/lib/vigencia-tarifa";
 import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { AlertTriangle, Plus, Search, Eye } from "lucide-react";
+import { AlertTriangle, Plus, Search, Eye, Loader2, RotateCw } from "lucide-react";
 import CatalogTableView from "./componentes/compoenete_cotizacion/tartifas";
 import { AiAgentWidget } from "./componentes/AI_MODULE/AiAgentWidget";
 import { ItemsTable, VersionModal } from "./componentes/compoenete_cotizacion/VersionModal";
@@ -13,6 +14,7 @@ import {
   cambiarEstadoCotizacion,
   obtenerEnviosCorreoCotizacion,
   reintentarEnvioCorreoCotizacion,
+  recuperarEnvioCorreoCotizacion,
   obtenerTrazabilidadComercialCotizacion,
   type EnvioCorreoCotizacion,
   
@@ -360,12 +362,14 @@ const QuotationDetailView = ({
   enviosCorreo,
   cargandoEnviosCorreo,
   onReintentarCorreo,
+  onRecuperarCorreo,
+  recuperandoCorreo,
 }: QuotationDetailViewProps) => {
   const historial: HistorialItem[] = historialitems || [];
   const { can } = usePermissions();
   const puedeVersionar = can("cotizaciones", "crear_version_corregida");
   const puedeReintentarCorreo = can("cotizaciones", "crear_editar");
-  const [correos, setCorreos] = useState<Record<number, string>>({});
+  const puedeRecuperarCorreo = can("cotizaciones", "enviar_al_cliente");
 
   return (
     <div className="rounded-2xl border border-slate-100 bg-white shadow-[0_4px_20px_-4px_rgba(15,23,42,0.04)] p-6 mt-6 animate-in slide-in-from-bottom-2 duration-200">
@@ -449,11 +453,24 @@ const QuotationDetailView = ({
       {/* Sección de historial de estados */}
       <div className="mt-6 border-t border-slate-100 pt-4">
         <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Envíos por correo</div>
-        <p className="text-xs text-slate-500 mb-3">Si un correo falla, la aprobación y los documentos existentes se conservan. El reintento usa esos archivos y no vuelve a generar OT ni recepción.</p>
+        <p className="text-xs text-slate-500 mb-3">Si un correo falla, la aprobación y los documentos existentes se conservan. El reintento adjunta el PDF de la última edición ya publicada; si todavía se está generando, espera y vuelve a intentarlo.</p>
         {cargandoEnviosCorreo ? (
           <div className="text-xs text-slate-400">Consultando envíos...</div>
         ) : enviosCorreo.length === 0 ? (
-          <div className="text-xs text-slate-400">Aún no hay envíos asociados a esta cotización.</div>
+          <div className="flex flex-col items-start gap-2 rounded-lg border border-amber-100 bg-amber-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs text-amber-800">
+              Aún no hay envíos asociados. Si ya fue enviada, recupera el intento aquí. Si el correo del cliente está mal, corrígelo primero en el módulo Clientes y luego vuelve a esta cotización.
+            </div>
+            {selectedQuotation.estado === Estados.ENVIADA && puedeRecuperarCorreo && (
+              <div className="flex w-full sm:w-auto">
+                <button type="button" disabled={recuperandoCorreo} onClick={() => void onRecuperarCorreo()}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:cursor-wait disabled:opacity-60">
+                  {recuperandoCorreo ? <Loader2 size={14} className="animate-spin" /> : <RotateCw size={14} />}
+                  {recuperandoCorreo ? "Recuperando envío…" : "Recuperar envío"}
+                </button>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="space-y-3">
             {enviosCorreo.map((envio) => (
@@ -467,23 +484,16 @@ const QuotationDetailView = ({
                 <div className="mt-1 text-xs text-slate-500">Destinatario: {envio.destinatario} · Intentos: {envio.intentos}</div>
                 {envio.estado === "FALLIDO" && (
                   <div className="mt-3 rounded-lg border border-rose-100 bg-rose-50 p-3">
-                    <div className="text-xs font-semibold text-rose-800">No se pudo enviar. Revise el correo del cliente y corrija la dirección para reenviar.</div>
+                    <div className="text-xs font-semibold text-rose-800">No se pudo enviar. Vaya al módulo Clientes y corrija el correo del cliente; después vuelva aquí y reintente.</div>
                     {envio.ultimoError && <div className="mt-1 break-words text-[11px] text-rose-700">Motivo: {envio.ultimoError}</div>}
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <input
-                        aria-label={`Correo de reenvío ${envio.id}`}
-                        type="email"
-                        value={correos[envio.id] ?? envio.destinatario}
-                        onChange={(event) => setCorreos((actual) => ({ ...actual, [envio.id]: event.target.value }))}
-                        className="min-w-64 flex-1 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs outline-none focus:border-rose-400"
-                      />
                       {puedeReintentarCorreo && (
                         <button
                           type="button"
-                          onClick={() => onReintentarCorreo(envio.id, correos[envio.id] ?? envio.destinatario)}
+                          onClick={() => onReintentarCorreo(envio.id)}
                           className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
                         >
-                          Corregir y reenviar
+                          Reintentar envío
                         </button>
                       )}
                     </div>
@@ -620,7 +630,7 @@ const CreateQuotationWizard = ({
                 </div>
                 <div className="flex justify-between items-center gap-4 py-1">
                   <span className="font-medium text-slate-500">Viáticos de campo:</span>
-                  <input type="number" min="0" step="0.01" value={viaticos} onChange={(e) => setViaticos(parseFloat(e.target.value) || 0)} className="w-28 p-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 text-right font-mono outline-none"/>
+                  <CampoMonetarioCOP etiqueta="Viáticos de campo" value={viaticos} onChange={setViaticos} className="w-36 sm:w-44" />
                 </div>
               </div>
               <div className="pt-3 border-t border-slate-200 flex justify-between items-center">
@@ -855,6 +865,7 @@ export default function Cotizaciones() {
   const solicitudCorreo = useRef(0);
   const [codigoBorrador, setCodigoBorrador] = useState<string | null>(null);
   const [enviosCorreo, setEnviosCorreo] = useState<EnvioCorreoCotizacion[]>([]);
+  const [recuperandoCorreo, setRecuperandoCorreo] = useState(false);
   const [cargandoEnviosCorreo, setCargandoEnviosCorreo] = useState(false);
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false);
   const [modalItems, setModalItems] = useState<QuoteItem[]>([]);
@@ -972,10 +983,10 @@ export default function Cotizaciones() {
     else void cargarEnviosCorreo(id);
   }, [cargarEnviosCorreo]);
 
-  const handleReintentarCorreo = useCallback(async (idEnvio: number, correo: string) => {
+  const handleReintentarCorreo = useCallback(async (idEnvio: number) => {
     if (!selectedQuotation) return;
     const idCotizacion = selectedQuotation.idCotizacion;
-    const response = await reintentarEnvioCorreoCotizacion(idCotizacion, idEnvio, correo);
+    const response = await reintentarEnvioCorreoCotizacion(idCotizacion, idEnvio);
     if (!response.ok) {
       showToast(`❌ ${response.error ?? 'No se pudo reintentar el correo.'}`);
       return;
@@ -983,6 +994,35 @@ export default function Cotizaciones() {
     showToast(`📨 Reenvío programado a ${response.data?.destinatario}. La aprobación y los documentos se conservan.`);
     if (idCotizacionCorreo.current === idCotizacion) await cargarEnviosCorreo(idCotizacion);
   }, [selectedQuotation, showToast, cargarEnviosCorreo]);
+
+  const handleRecuperarCorreo = useCallback(async () => {
+    if (!selectedQuotation || recuperandoCorreo) return;
+    const idCotizacion = selectedQuotation.idCotizacion;
+    setRecuperandoCorreo(true);
+    try {
+      const respuesta = await recuperarEnvioCorreoCotizacion(idCotizacion);
+      if (!respuesta.ok) {
+        showToast(`❌ ${respuesta.error ?? "No se pudo recuperar el envío."}`);
+        return;
+      }
+      showToast("📨 Recuperación iniciada. Se conservarán la cotización y sus documentos; consulta del resultado en curso.");
+      for (let intento = 0; intento < 15; intento += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (idCotizacionCorreo.current !== idCotizacion) return;
+        const estado = await obtenerEnviosCorreoCotizacion(idCotizacion);
+        if (estado.ok && estado.data?.length) {
+          setEnviosCorreo(estado.data);
+          showToast(estado.data.some((envio) => envio.estado === "FALLIDO")
+            ? "❌ El correo no se envió. Corrige la dirección en el historial y reenvíalo."
+            : "El envío quedó registrado. El estado se actualizará cuando el servidor confirme el resultado.");
+          return;
+        }
+      }
+      showToast("La recuperación sigue en curso. Actualiza el historial en unos segundos.");
+    } finally {
+      setRecuperandoCorreo(false);
+    }
+  }, [selectedQuotation, recuperandoCorreo, showToast]);
 
   const handleNuevaCotizacion = useCallback(() => {
     setItems([]);
@@ -1401,6 +1441,8 @@ const manejarCambioFila = useCallback(<K extends keyof QuoteItem>(
               enviosCorreo={enviosCorreo}
               cargandoEnviosCorreo={cargandoEnviosCorreo}
               onReintentarCorreo={handleReintentarCorreo}
+              onRecuperarCorreo={handleRecuperarCorreo}
+              recuperandoCorreo={recuperandoCorreo}
           
             />
           )}

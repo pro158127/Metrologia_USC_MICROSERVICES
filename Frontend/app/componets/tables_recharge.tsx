@@ -169,11 +169,22 @@ export const DbProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 
       // Al volver a la pestaña, forzar reconexión y re-sincronización si la
       // conexión se suspendió mientras la pestaña estuvo oculta.
+      let instanteOcultacion: number | null = null;
       const manejarVisibilidad = () => {
-        if (document.visibilityState !== "visible") return;
+        if (document.visibilityState !== "visible") {
+          instanteOcultacion ??= Date.now();
+          return;
+        }
         if (!nuevoSocket.connected) {
           nuevoSocket.connect();
+        } else if (instanteOcultacion !== null && Date.now() - instanteOcultacion >= 30_000) {
+          // Algunos navegadores suspenden el hilo en segundo plano sin cerrar
+          // el socket. Si la pestaña estuvo suspendida un tiempo prolongado,
+          // resincronizar evita dejar vistas con snapshots antiguos. El umbral
+          // evita recargas de todas las tablas en cambios breves de pestaña.
+          sincronizarRealtime();
         }
+        instanteOcultacion = null;
       };
       const manejarOnline = () => {
         if (!nuevoSocket.connected) nuevoSocket.connect();

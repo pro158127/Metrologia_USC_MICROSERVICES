@@ -48,6 +48,9 @@ export interface FiltrosBitacora {
 export interface tab_bitacora {
   info_bitacora: init_bitacora[];
   recarga: () => Promise<void>;
+  cargarMas?: () => Promise<void>;
+  cargandoMas?: boolean;
+  hayMas?: boolean;
   token: string | null;
 }
 

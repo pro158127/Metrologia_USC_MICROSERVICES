@@ -43,6 +43,7 @@ const transicionesValidas: Record<Estados, Estados[]> = {
 import { correoValido, nuevoIdColaCorreo } from '../services/email-delivery.service.js';
 import { registrarGeneracionPendiente } from '../services/generacion-pendiente.service.js';
 import { validarClienteActivoParaOperacion } from '../services/cliente-operacion.service.js';
+import { seleccionarExcelOTVigente, seleccionarPdfCotizacionVigente } from '../services/cotizacion-resend.service.js';
 
 
 async function validarCotizacionParaEnvio(
@@ -188,20 +189,55 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
     }
   );
 
+  // Recupera el primer envío si la generación documental terminó pero el
+  // registro de correo no llegó a crearse (por ejemplo, una caída del worker).
+  app.post(
+    '/api/v1/cotizaciones/:id/envios-correo/recuperar',
+    { preHandler: [fastify.authenticate], schema: { params: idParamSchema, body: z.object({}) } },
+    async (request) => {
+      assertPermission(request, 'cotizaciones', 'enviar_al_cliente');
+      const idCotizacion = request.params.id;
+      const idUsuario = Number(request.user?.sub ?? 0) || null;
+      return fastify.prisma.$transaction(async (tx) => {
+        const [cotizacion] = await tx.$queryRaw<{ ID_COTIZACION: number; ESTADO: Estados; ID_CLIENTE_FK: number | null }[]>`
+          SELECT "ID_COTIZACION", "ESTADO", "ID_CLIENTE_FK" FROM cotizaciones
+          WHERE "ID_COTIZACION" = ${idCotizacion} FOR UPDATE`;
+        if (!cotizacion) throw new AppError(404, 'Cotización no encontrada');
+        if (cotizacion.ESTADO !== Estados.ENVIADA) throw new AppError(409, 'Solo se puede recuperar el envío de una cotización enviada.');
+        const existentes = await tx.correo_envios.findMany({
+          where: { ID_COTIZACION_FK: idCotizacion, MODULO: 'cotizaciones' },
+          select: { ESTADO: true },
+        });
+        if (existentes.length) throw new AppError(409, 'La cotización ya tiene un envío registrado. Revise su estado para reenviar o corregir el destinatario.');
+        const pendiente = await tx.quote.findFirst({
+          where: { status: { in: ['PENDING', 'PROCESSING'] },
+            data: { path: ['generacion', 'payload', 'id_registro'], equals: idCotizacion } },
+          select: { id: true },
+        });
+        if (pendiente) throw new AppError(409, 'La generación o recuperación del envío ya está en curso. Actualice el historial en unos segundos.');
+        await validarCotizacionParaEnvio(tx, idCotizacion, cotizacion.ID_CLIENTE_FK);
+        const trabajo = await registrarGeneracionPendiente(tx, 'recuperar_envio_cotizacion', {
+          tipo: 1, id_registro: idCotizacion, tipo_entry: 'prod', action: 'cot_create',
+          id_usuario: idUsuario ?? undefined, id_cotizacion: idCotizacion,
+        });
+        return { ok: true as const, data: { idJob: trabajo.id } };
+      });
+    }
+  );
+
   app.post(
     '/api/v1/cotizaciones/:id/envios-correo/:idEnvio/reintentar',
     {
       preHandler: [fastify.authenticate],
       schema: {
         params: z.object({ id: z.coerce.number(), idEnvio: z.coerce.number() }),
-        body: z.object({ correo: z.email().optional() }),
+        body: z.object({}),
       },
     },
     async (request) => {
       assertPermission(request, 'cotizaciones', 'crear_editar');
       const idCotizacion = request.params.id;
       const idEnvio = request.params.idEnvio;
-      const correoNuevo = request.body.correo?.trim().toLowerCase();
       const idUsuario = Number(request.user?.sub ?? 0) || null;
 
       return fastify.prisma.$transaction(async (tx) => {
@@ -212,19 +248,97 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
         });
         if (!envio) throw new AppError(404, 'El envío documental no existe.');
         if (envio.ESTADO !== 'FALLIDO') throw new AppError(409, 'Solo se pueden reintentar los correos fallidos.');
+        const intentoPosterior = await tx.correo_envios.findFirst({
+          where: { ID_COTIZACION_FK: idCotizacion, MODULO: envio.MODULO, TIPO: envio.TIPO,
+            ID_ENVIO_CORREO: { gt: idEnvio } },
+          orderBy: { ID_ENVIO_CORREO: 'desc' },
+          select: { ID_ENVIO_CORREO: true, ESTADO: true },
+        });
+        if (intentoPosterior) {
+          throw new AppError(409, `Existe un intento posterior (${intentoPosterior.ESTADO}). Revise ese registro antes de reenviar.`);
+        }
 
         const cotizacion = await tx.cotizaciones.findUnique({
           where: { ID_COTIZACION: idCotizacion },
-          select: { ID_COTIZACION: true, ID_CLIENTE_FK: true, CODIGO_COTIZACION: true, ESTADO: true, CREATED_AT: true, UPDATED_AT: true,
-            clientes: { select: { CORREO: true } } },
+          select: { ID_COTIZACION: true, ID_CLIENTE_FK: true, CODIGO_COTIZACION: true, ESTADO: true,
+            CREATED_AT: true, UPDATED_AT: true, MONTO_TOTAL: true,
+            clientes: { select: { CORREO: true, NOMBRE_CONTACTO: true, RAZON_SOCIAL: true } },
+            cotizacion_detalles: { where: { activacion: true }, select: { CANTIDAD: true } } },
         });
         if (!cotizacion) throw new AppError(404, 'Cotización no encontrada');
-        const destinatario = correoNuevo ?? cotizacion.clientes?.CORREO ?? envio.DESTINATARIO;
-        if (!correoValido.safeParse(destinatario).success) {
+        if (envio.TEMPLATE_TYPE === 'crear_cotizacion' && cotizacion.ESTADO !== Estados.ENVIADA) {
+          throw new AppError(409, 'La cotización ya no está en estado enviada. No se puede reenviar su propuesta.');
+        }
+        let destinatario = cotizacion.clientes?.CORREO ?? envio.DESTINATARIO;
+        const contextData: Record<string, string> = {
+          ...(envio.CONTEXTO as Record<string, string> | null),
+          emailDestino: destinatario,
+          nombreCliente: cotizacion.clientes?.NOMBRE_CONTACTO || cotizacion.clientes?.RAZON_SOCIAL || 'Cliente',
+          numeroCotizacion: cotizacion.CODIGO_COTIZACION,
+          valorTotal: new Intl.NumberFormat('es-CO', {
+            style: 'currency', currency: 'COP', minimumFractionDigits: 0, maximumFractionDigits: 2,
+          }).format(Number(cotizacion.MONTO_TOTAL ?? 0)),
+          cantidadEquipos: String(cotizacion.cotizacion_detalles.reduce((total, detalle) => total + detalle.CANTIDAD, 0)),
+        };
+        let linksActualizados: string[] | undefined;
+        const esCorreoOT = ['crear_ot', 'actualizacion_ordenes'].includes(envio.TEMPLATE_TYPE);
+        if (!esCorreoOT && !correoValido.safeParse(destinatario).success) {
           throw new AppError(409, 'Ingrese una dirección válida para reintentar.');
         }
-        const contextData: Record<string, string> = { ...(envio.CONTEXTO as Record<string, string> | null), emailDestino: destinatario };
+        if (esCorreoOT) {
+          const orden = await tx.ordenes_trabajo.findUnique({
+            where: { ID_ORDEN_TRABAJO: envio.ID_REGISTRO },
+            select: {
+              ID_ORDEN_TRABAJO: true, CODIGO_OT: true, VIGENTE: true, no_cotizacion: true,
+              clientes: { select: { CORREO: true, NOMBRE_CONTACTO: true, RAZON_SOCIAL: true } },
+              cotizaciones: { select: { CODIGO_COTIZACION: true } },
+            },
+          });
+          if (!orden || !orden.VIGENTE) {
+            throw new AppError(409, 'Esta versión de la OT ya no está vigente. Reintente desde el último aviso de Orden OT.');
+          }
+          destinatario = orden.clientes?.CORREO ?? destinatario;
+          if (!correoValido.safeParse(destinatario).success) {
+            throw new AppError(409, 'Corrija el correo del cliente antes de reenviar el formato de Orden OT.');
+          }
+          const documentosOT = await tx.documentos.findMany({
+            where: { ID_ORDEN_TRABAJO_FK: orden.ID_ORDEN_TRABAJO, MIME_TYPE: 'application/pdf' },
+            select: {
+              version_documentos: {
+                select: { RUTA_URL: true, CREATED_AT: true, VERSION: true, content_json: true },
+                orderBy: [{ VERSION: 'desc' }, { ID_VERSION: 'desc' }],
+              },
+            },
+          });
+          const excelVigente = seleccionarExcelOTVigente(orden.CODIGO_OT, documentosOT);
+          if (!excelVigente) {
+            throw new AppError(409, 'No hay un Excel vigente para la última versión de esta OT. Espere a que termine su generación y vuelva a intentar.');
+          }
+          linksActualizados = [excelVigente];
+          contextData.emailDestino = destinatario;
+          contextData.nombreCliente = orden.clientes?.NOMBRE_CONTACTO || orden.clientes?.RAZON_SOCIAL || 'Cliente';
+          contextData.numeroOT = orden.CODIGO_OT;
+          contextData.numeroCotizacion = orden.cotizaciones?.CODIGO_COTIZACION ?? orden.no_cotizacion ?? '';
+        }
         if (envio.TEMPLATE_TYPE === 'crear_cotizacion') {
+          const documentos = await tx.documentos.findMany({
+            where: { ID_COTIZACION_FK: idCotizacion, MIME_TYPE: 'application/pdf' },
+            select: {
+              RUTA_URL: true,
+              CREATED_AT: true,
+              version_documentos: {
+                select: { RUTA_URL: true, CREATED_AT: true, VERSION: true },
+                orderBy: [{ VERSION: 'desc' }, { ID_VERSION: 'desc' }],
+              },
+            },
+          });
+          const pdfVigente = seleccionarPdfCotizacionVigente(
+            cotizacion.CODIGO_COTIZACION, cotizacion.UPDATED_AT ?? cotizacion.CREATED_AT, documentos,
+          );
+          if (!pdfVigente) {
+            throw new AppError(409, 'No hay un PDF vigente para la última edición de esta cotización. Espere a que termine su generación y vuelva a intentar.');
+          }
+          linksActualizados = [pdfVigente];
           const fecha = fechaVencimientoCotizacion(await inicioVigenciaCotizacion(tx, cotizacion), await diasVigenciaCotizacion(tx));
           const segundos = Math.ceil((fecha.getTime() - Date.now()) / 1000);
           if (cotizacion.ESTADO !== Estados.ENVIADA || segundos <= 0 || !contextData.linkAprobacion ||
@@ -241,16 +355,10 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
         const reservado = await tx.correo_envios.updateMany({
           where: { ID_ENVIO_CORREO: idEnvio, ESTADO: 'FALLIDO' },
           data: { ESTADO: 'PENDIENTE', DESTINATARIO: destinatario, CONTEXTO: contextData,
+            ...(linksActualizados && { MINIO_LINKS: linksActualizados }),
             ID_JOB: idJob, ULTIMO_ERROR: null, SOLICITADO_POR: idUsuario ?? envio.SOLICITADO_POR, ENVIADO_AT: null },
         });
         if (!reservado.count) throw new AppError(409, 'Este correo ya fue tomado por otro reintento.');
-        if (correoNuevo && cotizacion.ID_CLIENTE_FK && cotizacion.clientes?.CORREO !== correoNuevo) {
-          await tx.clientes.update({ where: { ID_CLIENTE: cotizacion.ID_CLIENTE_FK }, data: { CORREO: correoNuevo } });
-          await registrarBitacora(tx, {
-            action: 'ACTUALIZAR_CORREO_PARA_REENVIO', tableName: 'clientes', recordId: cotizacion.ID_CLIENTE_FK,
-            userId: idUsuario, ip: request.ip, details: { idCotizacion, correoAnterior: cotizacion.clientes?.CORREO, correoNuevo },
-          });
-        }
         await registrarBitacora(tx, {
           action: 'REINTENTO_CORREO', tableName: 'correo_envios', recordId: idEnvio, userId: idUsuario, ip: request.ip,
           details: { idCotizacion, destinatario, jobId: idJob, tipo: envio.TIPO },

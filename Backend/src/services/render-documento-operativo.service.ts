@@ -613,7 +613,16 @@ export function hidratarFormatoOperativo(workbook: exceljs.Workbook, tipo: numbe
 
     for (const scalar of scalars) {
       const sheet = workbook.getWorksheet(scalar.sheet || 1) || workbook.worksheets[0];
-      if (sheet) inyectarValorSeguro(sheet.getCell(scalar.cell), scalar.value);
+      if (sheet) {
+        const cell = sheet.getCell(scalar.cell);
+        inyectarValorSeguro(cell, scalar.value);
+        // Excel almacena las fechas como números seriales. Si la celda de la
+        // plantilla no tiene formato de fecha, el PDF/impresión muestra ese
+        // serial (por ejemplo 46356) en vez de la fecha seleccionada.
+        if (scalar.key === 'fecha_salida' && scalar.value instanceof Date) {
+          cell.numFmt = 'dd/mm/yyyy';
+        }
+      }
     }
 
     for (const tabla of tables) {

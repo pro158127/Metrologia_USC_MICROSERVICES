@@ -161,7 +161,7 @@ function RenderModalUsuario({ editingUser, form, setForm, onClose, onSave, rolCo
 
         {!editingUser && (
           <div className="mt-4 p-3 rounded-lg" style={{ background: "#EEF2FF", border: "1px solid #C7D2FE" }}>
-            <span style={{ color: "#3730A3", fontSize: 12 }}>⚠️ El usuario recibirá sus credenciales de acceso y contraseña temporal por correo institucional.</span>
+            <span style={{ color: "#3730A3", fontSize: 12 }}>⚠️ Se programará el envío de credenciales al correo institucional. Si falla, recibirás una notificación; corrige el correo y usa “Restablecer contraseña” para emitir credenciales nuevas.</span>
           </div>
         )}
 
@@ -198,13 +198,9 @@ const [elemianarloading,setEleminar]=useState<number | null>(null);
 const activeUsers = useMemo(() => filteredUsers.filter((u) => !u.elminado), [filteredUsers]);
 
 const deletedUsers = useMemo(() =>{
-  console.log(...filteredUsers," mir  fsdfdsdffdsfsd  fdsfsfdsf DSFSDFDSFSDa")
   return( [...filteredUsers].filter((u) => u.elminado==true))
 }, [filteredUsers]);
 
-const userdelted=[...deletedUsers]
-
-console.log(userdelted,"esto es  ")
   return (
     <div className="w-full px-2 md:px-0">
       {/* Barra de herramientas superior (Responsiva: Apilada en móvil, en línea en md) */}
@@ -948,7 +944,7 @@ console.log(userdelted,"esto es  ")
   );
 }
 
-function RenderTabBitacora({info_bitacora,recarga,token}:tab_bitacora) {
+function RenderTabBitacora({info_bitacora,recarga,token,cargarMas,cargandoMas,hayMas}:tab_bitacora) {
 
   const rolesDisponibles = useMemo(
     () =>
@@ -1007,7 +1003,6 @@ const [exportando, setExportando] = useState(false);
   // 4. CÁLCULO DERIVADO (Sin useEffect ni setInforamtion extra)
   useEffect(()=>{
     recarga()
-    console.log("entro")
 
   },[recarga])
   const filterinFormation = useMemo(
@@ -1043,16 +1038,13 @@ const [exportando, setExportando] = useState(false);
       [campo]: valor,
     }));
   };
-  console.log("token",token)
   // 5. Descarga de reporte Excel
 
   const urls=process.env.NEXT_PUBLIC_API_URL;
-  console.log(urls)
   const handleExportarExcel = async () => {
     setExportando(true);
 
     try {
-      console.log(filtros)
     const response = await fetch(`${urls}/api/audit/export`, {
     method: 'POST',
     headers: {
@@ -1401,7 +1393,10 @@ const [exportando, setExportando] = useState(false);
   {/* FOOTER DE CONTEO (Opcional, pero le da el toque final premium) */}
   <div className="bg-slate-50/50 px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-medium">
     <span>Mostrando {filterinFormation.length} registros de auditoría</span>
-    <span className="text-slate-400">Actualizado en tiempo real</span>
+    <div className="flex items-center gap-3">
+      <span className="text-slate-400">Actualizado en tiempo real</span>
+      {hayMas && <button type="button" onClick={() => void cargarMas?.()} disabled={cargandoMas} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-60">{cargandoMas ? "Cargando…" : "Cargar anteriores"}</button>}
+    </div>
   </div>
 </div>
     </div>
@@ -1544,7 +1539,21 @@ function FormParametros({
   const [mensaje, setMensaje] = useState("");
   const [guardando, setGuardando] = useState(false);
 
+  const validarDias = (valor: string, minimo: number) =>
+    /^\d{1,4}$/.test(valor) && Number(valor) >= minimo && Number(valor) <= 3650;
+  const escribirDias = (valor: string, setter: (valor: string) => void) => {
+    if (/^\d{0,4}$/.test(valor)) setter(valor);
+  };
+
   const guardar = async () => {
+    if (!validarDias(diasRechazo, 0) || !validarDias(diasSeguimiento, 0)) {
+      setMensaje("Ingresa días de rechazo y seguimiento entre 0 y 3650, sin decimales.");
+      return;
+    }
+    if (!validarDias(retencionBackups, 1)) {
+      setMensaje("Ingresa una retención entre 1 y 3650 días, sin decimales.");
+      return;
+    }
     setGuardando(true);
     setMensaje("");
     const res = await actualizarParametrosSistema([
@@ -1572,29 +1581,33 @@ function FormParametros({
         <div style={{ color: "#1F2A44", fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Vencimiento de cotizaciones</div>
         <div className="flex flex-col gap-4">
           <div>
-            <label style={{ color: "#374151", fontSize: 13, fontWeight: 500, display: "block", marginBottom: 5 }}>
+            <label htmlFor="dias-rechazo" style={{ color: "#374151", fontSize: 13, fontWeight: 500, display: "block", marginBottom: 5 }}>
               Días para rechazar una cotización sin aprobar
             </label>
             <input
-              type="number"
-              min={0}
+              id="dias-rechazo"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]{1,4}"
               value={diasRechazo}
-              onChange={(e) => setDiasRechazo(e.target.value)}
+              onChange={(e) => escribirDias(e.target.value, setDiasRechazo)}
               className="px-3 py-2.5 rounded-lg"
-              style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", minWidth: 240 }}
+              style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", width: "100%", maxWidth: 280 }}
             />
           </div>
           <div>
-            <label style={{ color: "#374151", fontSize: 13, fontWeight: 500, display: "block", marginBottom: 5 }}>
+            <label htmlFor="dias-seguimiento" style={{ color: "#374151", fontSize: 13, fontWeight: 500, display: "block", marginBottom: 5 }}>
               Días para pasar una cotización rechazada a seguimiento
             </label>
             <input
-              type="number"
-              min={0}
+              id="dias-seguimiento"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]{1,4}"
               value={diasSeguimiento}
-              onChange={(e) => setDiasSeguimiento(e.target.value)}
+              onChange={(e) => escribirDias(e.target.value, setDiasSeguimiento)}
               className="px-3 py-2.5 rounded-lg"
-              style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", minWidth: 240 }}
+              style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", width: "100%", maxWidth: 280 }}
             />
           </div>
         </div>
@@ -1631,21 +1644,23 @@ function FormParametros({
                 onChange={(e) => setExpresionCron(e.target.value)}
                 placeholder="0 2 * * *"
                 className="px-3 py-2.5 rounded-lg"
-                style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", minWidth: 240 }}
+                style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", width: "100%", maxWidth: 280 }}
               />
             </div>
           )}
           <div>
-            <label style={{ color: "#374151", fontSize: 13, fontWeight: 500, display: "block", marginBottom: 5 }}>
+            <label htmlFor="retencion-respaldos" style={{ color: "#374151", fontSize: 13, fontWeight: 500, display: "block", marginBottom: 5 }}>
               Retención de respaldos (días)
             </label>
             <input
-              type="number"
-              min={1}
+              id="retencion-respaldos"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]{1,4}"
               value={retencionBackups}
-              onChange={(e) => setRetencionBackups(e.target.value)}
+              onChange={(e) => escribirDias(e.target.value, setRetencionBackups)}
               className="px-3 py-2.5 rounded-lg"
-              style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", minWidth: 240 }}
+              style={{ border: "1px solid #CBD2E1", fontSize: 13, outline: "none", width: "100%", maxWidth: 280 }}
             />
           </div>
         </div>
@@ -1689,6 +1704,9 @@ import { useModuleSplashReady } from "@/app/dashboard/components/PageLoadSplash"
 export function Administracion() {
   // Estado local
   const [auditoria, setAuditoria] = useState<init_bitacora[]>([]);
+  const [auditoriaOffset, setAuditoriaOffset] = useState(0);
+  const [hayMasAuditoria, setHayMasAuditoria] = useState(true);
+  const [cargandoMasAuditoria, setCargandoMasAuditoria] = useState(false);
   const [tab, setTab] = useState<AdminTab>("usuarios");
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState<boolean>(false);
@@ -1704,7 +1722,7 @@ export function Administracion() {
   // Store Subscriptions
   const usuarios = useDbTable("usuarios");
   const roles = useDbTable("roles");
-  const { loadAllData, loadTable } = useDbActions();
+  const { loadTable } = useDbActions();
   const loadingUsuarios = useDbLoading("usuarios");
   const loadingRoles = useDbLoading("roles");
   const loadingParametros = useDbLoading("parametros_sistema");
@@ -1718,10 +1736,14 @@ export function Administracion() {
 
   // 1. Carga inicial de datos del Store
   useEffect(() => {
-    loadAllData();
+    // La pantalla de Administración solo necesita usuarios, roles y parámetros.
+    // loadAllData también traía cotizaciones, tarifas, clientes, recepciones,
+    // órdenes y facturas, agregando varias consultas pesadas al ingreso.
+    void loadTable("usuarios");
+    void loadTable("roles");
     loadTable("parametros_sistema");
     loadTable("sellos");
-  }, [loadAllData, loadTable]);
+  }, [loadTable]);
 
   // 2. Permisos memorizados para evitar re-calculo y loops en useEffect
   const tab_permission = useMemo(() => {
@@ -1767,11 +1789,9 @@ export function Administracion() {
     return map;
   }, [roles]);
     const cargarBitacoraRealtime = useCallback(async () => {
-    console.warn("entrooo213")
     if (tab!="bitacora") return;
     try {
-      const resultado = (await obtenerBitacoraPorPermiso()) || [];
-      console.log(resultado,"HOLALASLDSLADASL")
+      const resultado = (await obtenerBitacoraPorPermiso(0)) || [];
       if (resultado?.success && resultado.data) {
         const bitacorasFormateadas: init_bitacora[] = resultado.data.map((u) => ({
           fecha: u.fecha
@@ -1789,11 +1809,42 @@ export function Administracion() {
           modulo: u.modulo,
         }));
         setAuditoria(bitacorasFormateadas);
+        setAuditoriaOffset(resultado.data.length);
+        setHayMasAuditoria(resultado.data.length === 50);
       }
     } catch (error) {
       console.error("Error al cargar bitácora:", error);
     }
   }, [tab]);
+
+  const cargarMasAuditoria = useCallback(async () => {
+    if (tab !== "bitacora" || cargandoMasAuditoria || !hayMasAuditoria) return;
+    setCargandoMasAuditoria(true);
+    try {
+      const resultado = await obtenerBitacoraPorPermiso(auditoriaOffset);
+      if (!resultado?.success || !resultado.data) return;
+      const bitacorasFormateadas = resultado.data.map((u) => ({
+        fecha: u.fecha
+          ? new Date(u.fecha).toLocaleString("es-ES", {
+              day: "2-digit", month: "2-digit", year: "2-digit",
+              hour: "2-digit", minute: "2-digit", hour12: true,
+            }).replace(",", "")
+          : "Sin fecha",
+        usuario: u.usuario,
+        rol: u.rol,
+        accion: u.accion,
+        ip: u.ip,
+        modulo: u.modulo,
+      }));
+      setAuditoria((actual) => [...actual, ...bitacorasFormateadas]);
+      setAuditoriaOffset((actual) => actual + resultado.data!.length);
+      setHayMasAuditoria(resultado.data.length === 50);
+    } catch (error) {
+      console.error("Error al cargar registros anteriores de auditoría:", error);
+    } finally {
+      setCargandoMasAuditoria(false);
+    }
+  }, [tab, cargandoMasAuditoria, hayMasAuditoria, auditoriaOffset]);
 
   const rolColors = useMemo<RolColorMap>(() => {
     const mapa: RolColorMap = {};
@@ -1881,8 +1932,8 @@ export function Administracion() {
       });
       if (respuesta.success) {
         showToast(respuesta.warning
-          ? `⚠️ Usuario creado, pero no se pudo enviar el correo: ${respuesta.warning}`
-          : "✅ Usuario creado exitosamente.");
+          ? `⚠️ Usuario creado; revisa el envío de credenciales: ${respuesta.warning}`
+          : "✅ Usuario creado. El envío de credenciales quedó programado; la aceptación se informa en Notificaciones.");
         setShowModal(false);
         await loadTable("usuarios", true);
       } else {
@@ -1902,8 +1953,6 @@ export function Administracion() {
   };
 
   const recargarUsuarios = useCallback(async () => { await loadTable("usuarios", true); }, [loadTable]);
-console.log("LONGITUD STORE:", usuarios.length);
-console.log("LONGITUD FILTRADOS:", filteredUsers.length);
   return (
     <div className="module-page relative">
       {toast && <RenderToast message={toast} />}
@@ -1980,6 +2029,9 @@ console.log("LONGITUD FILTRADOS:", filteredUsers.length);
         <RenderTabBitacora
           info_bitacora={auditoria}
           recarga={cargarBitacoraRealtime}
+          cargarMas={cargarMasAuditoria}
+          cargandoMas={cargandoMasAuditoria}
+          hayMas={hayMasAuditoria}
           token={tokenPromise}
         />
       )}

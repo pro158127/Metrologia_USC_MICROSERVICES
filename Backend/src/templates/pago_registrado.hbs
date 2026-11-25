@@ -10,10 +10,6 @@
     .greeting { font-size: 20px; font-weight: bold; color: #0033A0; margin-bottom: 10px; }
     .info-card { background-color: #e8f5e9; border-left: 4px solid #2e7d32; padding: 15px 20px; margin: 20px 0; border-radius: 0 4px 4px 0; }
     .info-card strong { color: #2e7d32; }
-    table.certs { width: 100%; border-collapse: collapse; margin: 15px 0; font-size: 13px; }
-    table.certs th { background-color: #0033A0; color: #ffffff; text-align: left; padding: 8px 10px; }
-    table.certs td { border-bottom: 1px solid #e0e0e0; padding: 8px 10px; }
-    table.certs tr:nth-child(even) td { background-color: #f7f9fc; }
     .footer { background-color: #eeeeee; text-align: center; padding: 20px; font-size: 12px; color: #666666; border-top: 1px solid #dddddd; }
   </style>
 </head>
@@ -25,38 +21,14 @@
 
     <div class="content">
       <div class="greeting">Hola, {{nombreCliente}}</div>
-      <p>Le confirmamos formalmente que su pago ha sido registrado en nuestro sistema. Adjuntamos los certificados de calibración definitivos (ya sellados) junto con el comprobante de pago.</p>
+      <p>Le confirmamos formalmente que su pago ha sido registrado en nuestro sistema. Adjuntamos el comprobante de pago. Los certificados y la factura se gestionan en correos separados a las direcciones registradas para cada documento.</p>
 
       <div class="info-card">
         <p style="margin: 5px 0;"><strong>Orden de Trabajo (OT):</strong> {{numeroOT}}</p>
         {{#if numeroCotizacion}}<p style="margin: 5px 0;"><strong>N° de Cotización:</strong> {{numeroCotizacion}}</p>{{/if}}
-        <p style="margin: 5px 0;"><strong>Certificados adjuntos:</strong> {{totalCertificados}}</p>
       </div>
 
-      {{#if certificados}}
-      <table class="certs">
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Código</th>
-            <th>Instrumento</th>
-            <th>Estampilla</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{#each certificados}}
-          <tr>
-            <td>{{this.item}}</td>
-            <td>{{this.codigo}}</td>
-            <td>{{this.instrumento}}</td>
-            <td>{{this.estampilla}}</td>
-          </tr>
-          {{/each}}
-        </tbody>
-      </table>
-      {{/if}}
-
-      <p style="font-size: 13px; color: #666;">Los archivos PDF (certificados sellados y comprobante de pago) se encuentran adjuntos a este mensaje.</p>
+      <p style="font-size: 13px; color: #666;">El comprobante de pago se encuentra adjunto a este mensaje.</p>
     </div>
 
     <div class="footer">

@@ -14,10 +14,10 @@ import { registrarBitacora } from '../services/bitacora.service.js';
 import { assertAnyPermission } from '../lib/permissions.js';
 import { pendientesEntregaSalida } from '../services/recepcion-entrega.service.js';
 import { cerrarSeguimientoSiCompleto } from '../services/seguimiento-cierre.service.js';
+import type { EmailJobData } from '../lib/queue/queue.js';
 
 const otParamsSchema = z.object({ id: z.coerce.number() });
 const envioBodySchema = z.object({
-  correo: correoValido.optional(),
   confirmarNoRecibido: z.boolean().optional(),
 }).nullish();
 
@@ -36,7 +36,7 @@ async function resolverFacturaParaEnvio(
   tx: Prisma.TransactionClient,
   cotizacion: { ID_COTIZACION: number; CODIGO_COTIZACION: string; ID_CLIENTE_FK: number | null; MONTO_TOTAL: Prisma.Decimal | null } | null,
   idOrdenTrabajo: number,
-): Promise<string | null> {
+): Promise<{ ruta: string; id: number; numero: string; fecha: Date; estado: string; valor: string } | null> {
   const factura = cotizacion ? await registrarFacturaPago(tx, {
     idCotizacion: cotizacion.ID_COTIZACION,
     codigoCotizacion: cotizacion.CODIGO_COTIZACION,
@@ -58,7 +58,43 @@ async function resolverFacturaParaEnvio(
   if (!pdf?.RUTA_URL || pdf.MIME_TYPE !== 'application/pdf') {
     throw new AppError(409, 'El documento vinculado a la factura debe ser un PDF para adjuntarlo al envío.');
   }
-  return pdf.RUTA_URL;
+  return {
+    ruta: pdf.RUTA_URL,
+    id: factura.ID_FACTURA,
+    numero: factura.NUMERO_FACTURA,
+    fecha: factura.FECHA,
+    estado: factura.ESTADO,
+    valor: factura.VALOR.toString(),
+  };
+}
+
+function crearEmailFactura(datos: {
+  destino: string; nombreCliente: string; factura: NonNullable<Awaited<ReturnType<typeof resolverFacturaParaEnvio>>>;
+  numeroOT: string; numeroCotizacion: string | null; idCotizacion?: number; idRegistro: number;
+  idUsuario: number | null; tablaOrigen: 'cotizaciones' | 'ordenes_trabajo';
+}): EmailJobData {
+  const valor = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })
+    .format(Number(datos.factura.valor));
+  return {
+    to: datos.destino,
+    subject: `Factura ${datos.factura.numero} — MetroSoft`,
+    template_type: 'envia_factura',
+    context_data: {
+      nombreCliente: datos.nombreCliente,
+      numeroFactura: datos.factura.numero,
+      fechaFactura: new Intl.DateTimeFormat('es-CO', { dateStyle: 'long', timeZone: 'America/Bogota' }).format(datos.factura.fecha),
+      numeroOT: datos.numeroOT,
+      numeroCotizacion: datos.numeroCotizacion,
+      valorFactura: valor,
+    },
+    minio_links: [datos.factura.ruta],
+    id_registro: datos.factura.id,
+    id_cotizacion: datos.idCotizacion,
+    notificar_usuario_id: datos.idUsuario,
+    modulo_origen: 'entrega_y_envio',
+    tabla_origen: datos.tablaOrigen,
+    tipo_entry: 'prod',
+  };
 }
 
 const respuestaDocumentosEnvioSchema = z.object({
@@ -97,9 +133,13 @@ const respuestaDocumentosEnvioCotizacionSchema = z.object({
     masterCodigo: z.string().nullable(),
     cliente: z.string(),
     correo: z.string().nullable(),
-    ultimoCorreo: z.object({
+    ultimoCorreoCertificados: z.object({
       estado: z.string(), destinatario: z.string(), error: z.string().nullable(),
     }).nullable(),
+    ultimoCorreoFactura: z.object({
+      estado: z.string(), destinatario: z.string(), error: z.string().nullable(),
+    }).nullable(),
+    correoFactura: z.string().nullable(),
     todosAprobados: z.boolean(),
     selladoPendiente: z.array(z.string()),
     entregaCompleta: z.boolean(),
@@ -407,7 +447,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
     '/api/v1/ordenes/:id/comprobante',
     {
       preHandler: [fastify.authenticate],
-      schema: { params: otParamsSchema, querystring: z.object({ correo: correoValido.optional() }) },
+      schema: { params: otParamsSchema },
     },
     async (request) => {
       assertPermisoEntrega(request, 'marcar_ot_pagada');
@@ -458,7 +498,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
           throw new AppError(409, 'La orden cambió mientras se cargaba el comprobante. Consulte su estado vigente.');
         }
         const yaPagada = contextoActual.ot.estado_pago === 'PAGADO';
-        const destinoPago = (request.query.correo ?? contextoActual.ot.CORREO_CERTIFICADO ?? contextoActual.ot.clientes?.CORREO ?? '').trim();
+        const destinoPago = (contextoActual.ot.CORREO_CERTIFICADO ?? contextoActual.ot.clientes?.CORREO ?? '').trim();
         if (!yaPagada && !correoValido.safeParse(destinoPago).success) {
           throw new AppError(409, 'Ingrese un correo válido para enviar la confirmación del pago.');
         }
@@ -549,7 +589,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
 
   // ==========================================================================
   // POST /api/v1/ordenes/:id/enviar-certificados
-  // Valida comprobante + certificados aprobados, transiciona la OT y encola el correo.
+  // Valida comprobantes y certificados aprobados; envía ambos documentos por separado.
   // ==========================================================================
   app.post(
     '/api/v1/ordenes/:id/enviar-certificados',
@@ -584,18 +624,21 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
           throw new AppError(409, `PDF sellado pendiente de publicación: ${selladoPendiente.join(', ')}.`);
         }
 
-        const destino = (request.body?.correo ?? ot.CORREO_CERTIFICADO ?? ot.clientes?.CORREO ?? '').trim();
+        const destino = (ot.CORREO_CERTIFICADO ?? ot.clientes?.CORREO ?? '').trim();
+        const destinoFactura = (ot.CORREO_FACTURA ?? ot.clientes?.CORREO ?? '').trim();
         if (!correoValido.safeParse(destino).success) {
           throw new AppError(409, 'Ingrese un correo válido para los certificados de la OT.');
         }
+        if (!correoValido.safeParse(destinoFactura).success) {
+          throw new AppError(409, 'Ingrese un correo válido para la factura en la sección de facturación de Orden OT.');
+        }
 
-        const rutaFactura = await resolverFacturaParaEnvio(tx, ot.cotizaciones, idOT);
-        if (!rutaFactura) return { facturaPendiente: true } as const;
+        const facturaEnvio = await resolverFacturaParaEnvio(tx, ot.cotizaciones, idOT);
+        if (!facturaEnvio) return { facturaPendiente: true } as const;
 
         const links = [
           ...certificados.map((c) => c.rutaUrl).filter((v): v is string => !!v),
           ...comprobantes.map((c) => c.RUTA_URL),
-          rutaFactura,
         ];
 
         const emailData = {
@@ -629,25 +672,40 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
             userId: Number(request.user?.sub ?? 0), ip: request.ip,
             details: { codigoOT: ot.CODIGO_OT, totalCertificados: certificados.length },
         });
-        const jobId = await enviarCorreoYEsperar(emailData, fastify.prisma, request.body?.confirmarNoRecibido);
-        if (request.body?.correo) {
-          await tx.ordenes_trabajo.update({ where: { ID_ORDEN_TRABAJO: idOT }, data: { CORREO_CERTIFICADO: destino } });
-        }
+        const [envioCertificados, envioFactura] = await Promise.allSettled([
+          enviarCorreoYEsperar(emailData, fastify.prisma, request.body?.confirmarNoRecibido),
+          enviarCorreoYEsperar(crearEmailFactura({
+            destino: destinoFactura,
+            nombreCliente: ot.clientes?.NOMBRE_CONTACTO ?? ot.clientes?.RAZON_SOCIAL ?? 'Cliente',
+            factura: facturaEnvio,
+            numeroOT: ot.CODIGO_OT,
+            numeroCotizacion: ot.no_cotizacion ?? null,
+            idCotizacion: ot.ID_COTIZACION_FK ?? undefined,
+            idRegistro: idOT,
+            idUsuario: Number(request.user?.sub ?? 0) || null,
+            tablaOrigen: 'ordenes_trabajo',
+          }), fastify.prisma, request.body?.confirmarNoRecibido),
+        ]);
+        if (envioCertificados.status === 'rejected') throw envioCertificados.reason;
+        if (envioFactura.status === 'rejected') throw envioFactura.reason;
+        const jobId = envioCertificados.value;
+        const jobFacturaId = envioFactura.value;
         if (ot.ID_COTIZACION_FK) {
           await cerrarSeguimientoSiCompleto(tx, ot.ID_COTIZACION_FK, Number(request.user?.sub ?? 0) || null);
         }
-        return { destino, jobId };
+        return { destino, jobId, destinoFactura, jobFacturaId };
       }, { timeout: 180_000 });
 
       if ('facturaPendiente' in envio) {
         throw new AppError(409, 'El PDF de la factura aún no está disponible. Consulta su estado en Reportes e intenta el envío cuando esté archivado.');
       }
-      const { destino, jobId } = envio;
+      const { destino, jobId, destinoFactura, jobFacturaId } = envio;
 
       return {
         ok: true as const,
-        message: `Certificados enviados a ${destino}.`,
+        message: `Certificados enviados a ${destino}; factura enviada a ${destinoFactura}.`,
         id_job: jobId,
+        id_factura_job: jobFacturaId,
       };
     }
   );
@@ -676,12 +734,21 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
 
       const cliente = hijas[0]?.clientes?.RAZON_SOCIAL ?? '—';
       const correo = hijas[0]?.CORREO_CERTIFICADO ?? master?.CORREO_CERTIFICADO ?? hijas[0]?.clientes?.CORREO ?? null;
-      const ultimo = await fastify.prisma.correo_envios.findFirst({
-        where: { ID_COTIZACION_FK: idCotizacion, MODULO: 'entrega_y_envio', TIPO: 'envia_certifiados',
-          CONTEXTO: { path: ['origen'], equals: 'cotizaciones' } },
-        orderBy: { ID_ENVIO_CORREO: 'desc' },
-        select: { ESTADO: true, DESTINATARIO: true, ULTIMO_ERROR: true },
-      });
+      const correoFactura = hijas[0]?.CORREO_FACTURA ?? master?.CORREO_FACTURA ?? hijas[0]?.clientes?.CORREO ?? null;
+      const whereCorreo = { ID_COTIZACION_FK: idCotizacion, MODULO: 'entrega_y_envio',
+        CONTEXTO: { path: ['origen'], equals: 'cotizaciones' } };
+      const [ultimoCertificado, ultimaFactura] = await Promise.all([
+        fastify.prisma.correo_envios.findFirst({
+          where: { ...whereCorreo, TIPO: 'envia_certifiados' },
+          orderBy: { ID_ENVIO_CORREO: 'desc' },
+          select: { ESTADO: true, DESTINATARIO: true, ULTIMO_ERROR: true },
+        }),
+        fastify.prisma.correo_envios.findFirst({
+          where: { ...whereCorreo, TIPO: 'envia_factura' },
+          orderBy: { ID_ENVIO_CORREO: 'desc' },
+          select: { ESTADO: true, DESTINATARIO: true, ULTIMO_ERROR: true },
+        }),
+      ]);
 
       return {
         ok: true as const,
@@ -691,7 +758,9 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
           masterCodigo: master?.CODIGO_OT ?? null,
           cliente,
           correo,
-          ultimoCorreo: ultimo ? { estado: ultimo.ESTADO, destinatario: ultimo.DESTINATARIO, error: ultimo.ULTIMO_ERROR } : null,
+          correoFactura,
+          ultimoCorreoCertificados: ultimoCertificado ? { estado: ultimoCertificado.ESTADO, destinatario: ultimoCertificado.DESTINATARIO, error: ultimoCertificado.ULTIMO_ERROR } : null,
+          ultimoCorreoFactura: ultimaFactura ? { estado: ultimaFactura.ESTADO, destinatario: ultimaFactura.DESTINATARIO, error: ultimaFactura.ULTIMO_ERROR } : null,
           todosAprobados,
           selladoPendiente,
           entregaCompleta,
@@ -809,7 +878,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
   );
 
   // ==========================================================================
-  // Cotización — enviar certificados (transiciona todas las hijas y encola 1 correo)
+  // Cotización — envía certificados y factura a sus destinatarios respectivos.
   // ==========================================================================
   app.post(
     '/api/v1/cotizaciones/:id/enviar-certificados',
@@ -841,20 +910,21 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
           throw new AppError(409, `PDF sellado pendiente de publicación: ${selladoPendiente.join(', ')}.`);
         }
 
-        const destino = (
-          request.body?.correo ?? hijas[0]?.CORREO_CERTIFICADO ?? master?.CORREO_CERTIFICADO ?? hijas[0]?.clientes?.CORREO ?? ''
-        ).trim();
+        const destino = (hijas[0]?.CORREO_CERTIFICADO ?? master?.CORREO_CERTIFICADO ?? hijas[0]?.clientes?.CORREO ?? '').trim();
+        const destinoFactura = (hijas[0]?.CORREO_FACTURA ?? master?.CORREO_FACTURA ?? hijas[0]?.clientes?.CORREO ?? '').trim();
         if (!correoValido.safeParse(destino).success) {
           throw new AppError(409, 'Ingrese un correo válido para los certificados de la cotización.');
         }
+        if (!correoValido.safeParse(destinoFactura).success) {
+          throw new AppError(409, 'Ingrese un correo válido para la factura en la sección de facturación de Orden OT.');
+        }
 
-        const rutaFactura = await resolverFacturaParaEnvio(tx, cotizacion, master?.ID_ORDEN_TRABAJO ?? hijas[0].ID_ORDEN_TRABAJO);
-        if (!rutaFactura) return { facturaPendiente: true } as const;
+        const facturaEnvio = await resolverFacturaParaEnvio(tx, cotizacion, master?.ID_ORDEN_TRABAJO ?? hijas[0].ID_ORDEN_TRABAJO);
+        if (!facturaEnvio) return { facturaPendiente: true } as const;
 
         const links = [
           ...certificados.map((c) => c.rutaUrl).filter((v): v is string => !!v),
           ...comprobantes.map((c) => c.RUTA_URL),
-          rutaFactura,
         ];
 
         const emailData = {
@@ -891,26 +961,38 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
             userId: Number(request.user?.sub ?? 0), ip: request.ip,
             details: { idCotizacion, totalOTs: hijas.length, totalCertificados: certificados.length },
         });
-        const jobId = await enviarCorreoYEsperar(emailData, fastify.prisma, request.body?.confirmarNoRecibido);
-        if (request.body?.correo) {
-          await tx.ordenes_trabajo.updateMany({
-            where: { ID_ORDEN_TRABAJO: { in: [...hijas.map((ot) => ot.ID_ORDEN_TRABAJO), ...(master ? [master.ID_ORDEN_TRABAJO] : [])] } },
-            data: { CORREO_CERTIFICADO: destino },
-          });
-        }
+        const [envioCertificados, envioFactura] = await Promise.allSettled([
+          enviarCorreoYEsperar(emailData, fastify.prisma, request.body?.confirmarNoRecibido),
+          enviarCorreoYEsperar(crearEmailFactura({
+            destino: destinoFactura,
+            nombreCliente: hijas[0]?.clientes?.NOMBRE_CONTACTO ?? hijas[0]?.clientes?.RAZON_SOCIAL ?? 'Cliente',
+            factura: facturaEnvio,
+            numeroOT: hijas.map((h) => h.CODIGO_OT).join(', '),
+            numeroCotizacion: cotizacion?.CODIGO_COTIZACION ?? null,
+            idCotizacion,
+            idRegistro: idCotizacion,
+            idUsuario: Number(request.user?.sub ?? 0) || null,
+            tablaOrigen: 'cotizaciones',
+          }), fastify.prisma, request.body?.confirmarNoRecibido),
+        ]);
+        if (envioCertificados.status === 'rejected') throw envioCertificados.reason;
+        if (envioFactura.status === 'rejected') throw envioFactura.reason;
+        const jobId = envioCertificados.value;
+        const jobFacturaId = envioFactura.value;
         await cerrarSeguimientoSiCompleto(tx, idCotizacion, Number(request.user?.sub ?? 0) || null);
-        return { destino, jobId };
+        return { destino, jobId, destinoFactura, jobFacturaId };
       }, { timeout: 180_000 });
 
       if ('facturaPendiente' in envio) {
         throw new AppError(409, 'El PDF de la factura aún no está disponible. Consulta su estado en Reportes e intenta el envío cuando esté archivado.');
       }
-      const { destino, jobId } = envio;
+      const { destino, jobId, destinoFactura, jobFacturaId } = envio;
 
       return {
         ok: true as const,
-        message: `Certificados enviados a ${destino}.`,
+        message: `Certificados enviados a ${destino}; factura enviada a ${destinoFactura}.`,
         id_job: jobId,
+        id_factura_job: jobFacturaId,
       };
     }
   );

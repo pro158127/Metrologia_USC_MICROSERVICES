@@ -228,9 +228,22 @@ export async function registrarFalloCorreo(
         details: { jobId, template: data.template_type, destino, fecha: fecha.toISOString(), motivo, intentos: attempts, modulo },
       },
     });
+    const esCorreoCredencial = ['crear_usuario', 'restablecer_contrasena'].includes(data.template_type);
+    const instruccion = esCorreoCredencial
+      ? 'En Administración, corrija el correo del usuario y use «Restablecer contraseña» para emitir una credencial nueva y reenviarla.'
+      : data.modulo_origen === 'cotizaciones'
+        ? 'En el módulo Clientes, corrija el correo del cliente y luego reintente desde la cotización.'
+        : data.modulo_origen === 'ordenes_trabajo'
+          ? 'En el módulo Clientes, corrija el correo del cliente y luego reintente desde el historial de envíos de la cotización.'
+        : data.modulo_origen === 'entrega_y_envio'
+          ? data.template_type === 'envia_factura'
+            ? 'En el módulo Órdenes OT, corrija el campo «Correo para envío de Factura» y vuelva a intentar el envío de la factura.'
+            : 'En el módulo Órdenes OT, corrija el campo «Correo para el envío de certificados» y vuelva a intentar el envío.'
+          : 'Revise la dirección en el módulo de origen y vuelva a intentar el envío.';
+    const mensaje = `No se pudo enviar el correo a ${destino} el ${fecha.toLocaleString('es-CO', { timeZone: 'America/Bogota' })}. Motivo: ${motivo}. ${instruccion}`;
     await notificarUsuario(db, {
       idUsuario: data.notificar_usuario_id ?? null,
-      mensaje: `No se pudo enviar el correo a ${destino} el ${fecha.toLocaleString('es-CO', { timeZone: 'America/Bogota' })}. Motivo: ${motivo}. Revise la dirección y, si es incorrecta, corríjala antes de reintentar.`,
+      mensaje,
       modulo,
       nivelPrioridad: 'ALTA',
     });

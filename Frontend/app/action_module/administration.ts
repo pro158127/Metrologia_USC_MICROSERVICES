@@ -238,7 +238,7 @@ export async function restaurarUsuario(datos: DatosRestaurarUsuario): Promise<{ 
   }
 }
 
-export async function obtenerBitacoraPorPermiso(): Promise<{ success: boolean; data?: init_bitacora[]; error?: string }> {
+export async function obtenerBitacoraPorPermiso(offset = 0): Promise<{ success: boolean; data?: init_bitacora[]; error?: string }> {
   try {
     const session = await auth();
     if (!session || !session.user) {
@@ -250,7 +250,7 @@ export async function obtenerBitacoraPorPermiso(): Promise<{ success: boolean; d
       return { success: false, error: "Acceso denegado: No tienes permisos para consultar la bitácora de auditoría." };
     }
 
-    const res = await fastifyRequest<{ success: boolean; data: init_bitacora[] }>(session, '/api/v1/bitacora');
+    const res = await fastifyRequest<{ success: boolean; data: init_bitacora[] }>(session, `/api/v1/bitacora?offset=${Math.max(0, Math.trunc(offset))}`);
     return res;
   } catch (error) {
     console.error("Error en obtenerBitacoraPorPermiso:", error);

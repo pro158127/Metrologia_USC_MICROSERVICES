@@ -136,7 +136,6 @@ export default async function plantillasRoutes(fastify: FastifyInstance) {
           },
         },
       });
-      console.log(plantillas.flatMap((e)=>e.version_plantillas))
       return {
         success: true as const,
         data: plantillas.map((p) => plantillaCompletaRawToDtoSchema.parse(p)),
