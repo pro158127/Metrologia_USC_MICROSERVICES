@@ -6,6 +6,7 @@ export const BASE_URL = process.env.BACKEND_INTERNAL_URL || 'http://metrologia_b
 export interface FastifyRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  tokenClaims?: Record<string, unknown>;
 }
 
 interface SessionLike {
@@ -41,6 +42,7 @@ export async function fastifyFetch(
 
   const id = session.user.id_user ?? session.user.id ?? '';
   const token = await generarTokenBackend({
+    ...opts.tokenClaims,
     sub: String(id),
     sessionVersion: session.user.sessionVersion ?? 0,
     email: session.user.email ?? '',

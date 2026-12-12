@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { Server, ServerOptions } from 'socket.io';
 import fp from 'fastify-plugin';
+import { getAllowedOrigins } from '../lib/origins.js';
 
 // Tipamos Fastify para que reconozca fastify.io en TypeScript
 declare module 'fastify' {
@@ -10,9 +11,10 @@ declare module 'fastify' {
 }
 
 async function socketPluginHandler(fastify: FastifyInstance) {
+  const allowedOrigins = new Set(getAllowedOrigins());
   const io = new Server(fastify.server, {
     cors: {
-      origin: process.env.FRONTEND_URL || true,
+      origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
       methods: ['GET', 'POST'],
       credentials: true,
     },

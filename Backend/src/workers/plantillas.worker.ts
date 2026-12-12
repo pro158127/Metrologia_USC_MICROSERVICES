@@ -1,6 +1,6 @@
-import { despacharGeneracionesPendientes, type GeneracionDocumentoJob, type GeneracionExcelJob } from '../services/generacion-pendiente.service.js';
 // workers/plantillas.worker.ts
 import 'dotenv/config';
+import { despacharGeneracionesPendientes, type GeneracionDocumentoJob, type GeneracionExcelJob } from '../services/generacion-pendiente.service.js';
 import { Worker, Job } from 'bullmq';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import fs from 'fs';

@@ -47,7 +47,8 @@ async function streamArchivo(fastify: FastifyInstance, key: string, reply: Fasti
     'Content-Disposition',
     `inline; filename="${sanitizeFileName(originalFilename)}"; filename*=UTF-8''${encodedFilename}`
   );
-  reply.header('Access-Control-Allow-Origin', '*');
+  reply.header('Cache-Control', 'private, no-store');
+  reply.header('Referrer-Policy', 'no-referrer');
 
   void reply.send(buffer);
 }
@@ -142,7 +143,7 @@ export default async function documentosRoutes(fastify: FastifyInstance) {
         'Content-Disposition',
         `inline; filename="${sanitizeFileName(originalFilename)}"; filename*=UTF-8''${encodedFilename}`
       );
-      reply.header('Access-Control-Allow-Origin', '*');
+      reply.header('Cache-Control', 'private, no-store');
 
       return reply.send(buffer);
     } catch (error) {
@@ -157,22 +158,20 @@ export default async function documentosRoutes(fastify: FastifyInstance) {
   });
 
   // ==========================================================================
-  // GET /api/v1/documentos/stream?key=<s3Key>&token=<jwt>
-  // Sirve el binario a través del backend (evita exponer URLs firmadas de MinIO
-  // al navegador, eliminando los problemas de firma/host del túnel y CORS).
+  // GET /api/v1/documentos/stream?key=<s3Key> (JWT en Authorization).
+  // Sirve el binario solo a una sesión autenticada con un token acotado a esta key.
   // ==========================================================================
   fastify.get(
     '/api/v1/documentos/stream',
+    {
+      preHandler: [fastify.authenticate],
+    },
     async (request, reply) => {
-      const { key, token } = (request.query ?? {}) as { key?: string; token?: string };
-
+      const { key } = (request.query ?? {}) as { key?: string };
       if (!key) throw new AppError(400, 'Ruta de archivo no proporcionada');
-      if (!token) throw new AppError(401, 'Token no provisto');
-
-      try {
-        fastify.jwt.verify(token);
-      } catch {
-        throw new AppError(401, 'Token inválido o expirado');
+      const claims = request.user as { purpose?: string; fileKey?: string };
+      if (claims.purpose !== 'document-preview' || claims.fileKey !== key) {
+        throw new AppError(403, 'El token no autoriza este archivo.');
       }
 
       try {

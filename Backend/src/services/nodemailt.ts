@@ -6,10 +6,9 @@ const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.example.com',
   port: Number(process.env.SMTP_PORT) || 587,
   secure: false,
-  auth: {
-    user: process.env.SMTP_USER || 'tu_usuario',
-    pass: process.env.SMTP_PASS || 'tu_contraseña',
-  },
+  auth: process.env.SMTP_USER && process.env.SMTP_PASSWORD
+    ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+    : undefined,
 });
 
 export interface SendEmailOptions {
@@ -28,7 +27,7 @@ export async function enviarCorreoService(options: SendEmailOptions) {
   const { to, subject, html, attachments } = options;
 
   const info = await transporter.sendMail({
-    from: `"Mi Sistema" <${process.env.SMTP_USER}>`,
+    from: process.env.SMTP_FROM || `"Soporte Metrología USC" <${process.env.SMTP_USER}>`,
     to,
     subject,
     html,

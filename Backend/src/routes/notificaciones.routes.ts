@@ -13,6 +13,20 @@ import {
   respuestaNotificacionSchema,
 } from './notificaciones.schemas.js';
 
+function usuarioAutenticado(request: { user?: { sub?: string } }): number {
+  const idUsuario = Number(request.user?.sub ?? 0);
+  if (!Number.isSafeInteger(idUsuario) || idUsuario <= 0) {
+    throw new AppError(401, 'La sesión no contiene un usuario válido.');
+  }
+  return idUsuario;
+}
+
+function exigirPropietario(request: { user?: { sub?: string } }, idSolicitado: number): number {
+  const idAutenticado = usuarioAutenticado(request);
+  if (idAutenticado !== idSolicitado) throw new AppError(403, 'No puedes acceder a notificaciones de otro usuario.');
+  return idAutenticado;
+}
+
 export default async function notificacionesRoutes(fastify: FastifyInstance) {
   fastify.setValidatorCompiler(validatorCompiler);
   fastify.setSerializerCompiler(serializerCompiler);
@@ -21,6 +35,7 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
   app.post(
     '/api/v1/notificaciones',
     {
+      preHandler: [fastify.authenticate],
       schema: {
         body: crearNotificacionBodySchema,
         response: { 200: respuestaNotificacionSchema },
@@ -28,6 +43,7 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
     },
     async (request) => {
       const { idUsuario, mensaje, modulo, nivelPrioridad } = request.body;
+      exigirPropietario(request, idUsuario);
 
       const usuarioExiste = await fastify.prisma.usuarios.findUnique({
         where: { ID_USUARIO_AUTO_INCREMENT: idUsuario },
@@ -59,6 +75,7 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      exigirPropietario(request, request.params.idUsuario);
       const soloNoVistas = request.query.noVistas === 'true';
 
       const notificaciones = await fastify.prisma.notificaciones.findMany({
@@ -86,6 +103,7 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      exigirPropietario(request, request.params.idUsuario);
       if (request.params.idUsuario <= 0) {
         return { ok: true as const, data: [] };
       }
@@ -112,6 +130,11 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      const idUsuario = usuarioAutenticado(request);
+      const existente = await fastify.prisma.notificaciones.findFirst({
+        where: { ID_NOTIFICACION: request.params.id, ID_USUARIO_FK: idUsuario },
+      });
+      if (!existente) throw new AppError(404, 'Notificación no encontrada.');
       const eliminada = await fastify.prisma.notificaciones.delete({
         where: { ID_NOTIFICACION: request.params.id },
       });
@@ -134,6 +157,7 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      exigirPropietario(request, request.params.idUsuario);
       const resultado = await fastify.prisma.notificaciones.deleteMany({
         where: { ID_USUARIO_FK: request.params.idUsuario },
       });
@@ -156,9 +180,14 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
-      const actualizada = await fastify.prisma.notificaciones.update({
-        where: { ID_NOTIFICACION: request.params.id },
+      const idUsuario = usuarioAutenticado(request);
+      const actualizacion = await fastify.prisma.notificaciones.updateMany({
+        where: { ID_NOTIFICACION: request.params.id, ID_USUARIO_FK: idUsuario },
         data: { VISTO: true },
+      });
+      if (!actualizacion.count) throw new AppError(404, 'Notificación no encontrada.');
+      const actualizada = await fastify.prisma.notificaciones.findUniqueOrThrow({
+        where: { ID_NOTIFICACION: request.params.id },
       });
 
       return {
@@ -179,6 +208,7 @@ export default async function notificacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      exigirPropietario(request, request.params.idUsuario);
       const resultado = await fastify.prisma.notificaciones.updateMany({
         where: { ID_USUARIO_FK: request.params.idUsuario, VISTO: false },
         data: { VISTO: true },

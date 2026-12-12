@@ -1,5 +1,5 @@
-import { diasVigenciaCotizacion, inicioVigenciaCotizacion, fechaVencimientoCotizacion } from '../services/vigencia-cotizacion.service.js';
 import 'dotenv/config';
+import { diasVigenciaCotizacion, inicioVigenciaCotizacion, fechaVencimientoCotizacion } from '../services/vigencia-cotizacion.service.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -8,6 +8,7 @@ import { PrismaClient, Estados } from '@prisma/client';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getRedisConnection, getCronQueue, CronJobData, patronCronRespaldo } from '../lib/queue/queue.js';
 import { asegurarBucketExiste, s3Client } from '../lib/s3Client.js';
+import { requiredEnv } from '../lib/env.js';
 import { registrarBitacora } from '../services/bitacora.service.js';
 import { cerrarWorkersAlDetener } from '../lib/queue/worker-shutdown.js';
 import { ejecutarRespaldoProgramado } from '../services/respaldo-programado.service.js';
@@ -279,8 +280,8 @@ async function ejecutarBackup(fechaTrabajo: number): Promise<{ key?: string; err
 /** Configura el alias de `mc` contra MinIO. Idempotente. */
 async function configurarMc(): Promise<void> {
   const endpoint = process.env.MINIO_ENDPOINT || 'http://minio-storage:9000';
-  const access = process.env.MINIO_ACCESS_KEY || 'admin_metrologia';
-  const secret = process.env.MINIO_SECRET_KEY || 'PasswordSegura123';
+  const access = requiredEnv('MINIO_ACCESS_KEY');
+  const secret = requiredEnv('MINIO_SECRET_KEY');
   await execFileAsync('mc', ['alias', 'set', MC_ALIAS, endpoint, access, secret]);
 }
 

@@ -70,7 +70,7 @@ export default async function pdfRoutes(fastify: FastifyInstance) {
 
       reply.header('Content-Type', contentType);
       reply.header('Content-Disposition', `inline; filename="${filename}"`);
-      reply.header('Access-Control-Allow-Origin', '*');
+      reply.header('Cache-Control', 'private, no-store');
 
       return reply.send(buffer);
     } catch (error) {

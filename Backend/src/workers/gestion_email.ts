@@ -12,24 +12,26 @@ import { correoValido, registrarFalloCorreo } from '../services/email-delivery.s
 import { codigoSigueVigente } from '../services/recovery.service.js';
 import { abrirContenidoCorreo } from '../services/contenido-correo.service.js';
 import { verificarTokenAprobacion } from '../lib/approval-token.js';
+import { requiredEnv } from '../lib/env.js';
 const prisma = new PrismaClient();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // 1. Configuración del Cliente MinIO
-const cleanEndPoint = (process.env.MINIO_ENDPOINT || 'minio-storage').replace(/^https?:\/\//, '').split(':')[0]; 
+const cleanEndPoint = requiredEnv('MINIO_ENDPOINT').replace(/^https?:\/\//, '').split(':')[0];
 
 const minioClient = new MinioClient({
   endPoint: cleanEndPoint, 
   port: parseInt(process.env.MINIO_PORT || '9000', 10),
   useSSL: process.env.MINIO_USE_SSL === 'true',
-  accessKey: process.env.MINIO_ACCESS_KEY || 'minioadmin', 
-  secretKey: process.env.MINIO_SECRET_KEY || 'minioadmin'
+  accessKey: requiredEnv('MINIO_ACCESS_KEY'),
+  secretKey: requiredEnv('MINIO_SECRET_KEY')
 });
-const BUCKET_NAME = process.env.MINIO_BUCKET_NAME || 'documentos-metrologia';
+const BUCKET_NAME = requiredEnv('MINIO_BUCKET_NAME');
 
-// 2. Configuración de Transporte SMTP (unificado con variables SMTP_* y
-//    fallback a las variables OUTLOOK_* usadas históricamente).
+// 2. Configuración SMTP: credenciales exclusivas del entorno.
+const smtpUser = process.env.SMTP_USER;
+const smtpPassword = process.env.SMTP_PASSWORD;
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || "smtp.gmail.com",
   port: parseInt(process.env.SMTP_PORT || '587', 10),
@@ -37,13 +39,10 @@ const transporter = nodemailer.createTransport({
   connectionTimeout: 10_000,
   greetingTimeout: 10_000,
   socketTimeout: 20_000,
-  auth: {
-    user: process.env.SMTP_USER || process.env.OUTLOOK_USER,
-    pass: process.env.SMTP_PASSWORD || process.env.OUTLOOK_APP_PASSWORD,
-  }
+  auth: smtpUser && smtpPassword ? { user: smtpUser, pass: smtpPassword } : undefined,
 });
 
-const EMAIL_FROM = process.env.SMTP_USER || process.env.OUTLOOK_USER || 'Soporte Metrología USC';
+const EMAIL_FROM = process.env.SMTP_FROM || smtpUser;
 
 // 3. Compilador de Plantillas Handlebars
 const renderHtml = (templateType: string, contextData: any): string => {
@@ -181,6 +180,8 @@ export const emailWorker = new Worker<EmailJobData>(
       console.log(`[EmailWorker] 🚀 Despachando SMTP... Archivos listos: ${emailAttachments.length}`);
 
       // Ejecutar envío mediante Nodemailer
+      if (!EMAIL_FROM) throw new Error('Configura SMTP_FROM o SMTP_USER antes de enviar correos.');
+      if (Boolean(smtpUser) !== Boolean(smtpPassword)) throw new Error('Configura conjuntamente SMTP_USER y SMTP_PASSWORD.');
       const info = await transporter.sendMail({
         from: EMAIL_FROM, 
         to: to,

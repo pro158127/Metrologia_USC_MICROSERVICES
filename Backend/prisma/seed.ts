@@ -328,10 +328,8 @@ async function main() {
   `;
 
   // 3. Inserción Idempotente del Usuario Base (Director Técnico) con Argon2id fuerte.
-  const directorPassword = process.env.DIRECTOR_DEFAULT_PASSWORD ?? 'Director*2026!';
-  if (!process.env.DIRECTOR_DEFAULT_PASSWORD) {
-    console.warn('⚠️ Usando contraseña por defecto para el Director. Define DIRECTOR_DEFAULT_PASSWORD en .env.');
-  }
+  const directorPassword = process.env.DIRECTOR_DEFAULT_PASSWORD?.trim();
+  if (!directorPassword) throw new Error('DIRECTOR_DEFAULT_PASSWORD debe estar definida para ejecutar el seed.');
   const directorHash = await hashPassword(directorPassword);
   await prisma.usuarios.upsert({
     where: { CORREO_INSTITUCION: 'director@usc.edu.co' },

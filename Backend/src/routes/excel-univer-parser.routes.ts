@@ -6,7 +6,7 @@ import { s3Client, BUCKET_NAME, streamToBuffer } from '../lib/s3Client.js';
 import { AppError } from '../lib/errors.js';
 
 const fileIdParamSchema = z.object({
-  fileId: z.string(),
+  fileId: z.string().min(1).max(1024),
 });
 
 export default async function excelFileRoutes(fastify: FastifyInstance) {
@@ -16,7 +16,7 @@ export default async function excelFileRoutes(fastify: FastifyInstance) {
 
   app.get(
     '/api/v1/excel/download/:fileId',
-    { schema: { params: fileIdParamSchema } },
+    { preHandler: [fastify.authenticate], schema: { params: fileIdParamSchema } },
     async (request, reply) => {
       const fileId = request.params.fileId;
 
@@ -32,9 +32,9 @@ export default async function excelFileRoutes(fastify: FastifyInstance) {
           'Content-Type',
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         );
-        reply.header('Content-Disposition', `inline; filename="${fileId}"`);
-        reply.header('Access-Control-Allow-Origin', '*');
-        reply.header('Cache-Control', 'public, max-age=3600');
+        const filename = (fileId.split('/').pop() || 'archivo.xlsx').replace(/[\r\n"\\]/g, '_');
+        reply.header('Content-Disposition', `inline; filename="${filename}"`);
+        reply.header('Cache-Control', 'private, no-store');
 
         return reply.send(buffer);
       } catch (error) {

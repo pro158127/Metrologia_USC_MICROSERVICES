@@ -7,6 +7,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readFile } from 'fs/promises';
+import { requiredEnv } from '../lib/env.js';
 
 const prisma = new PrismaClient();
 
@@ -251,7 +252,7 @@ const versionActualizada = await tx.version_plantillas.update({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-worker-secret': 'SecretoInternoDocker123'
+            'x-worker-secret': requiredEnv('INTERNAL_API_SECRET')
           },
           body: JSON.stringify({
             evento: 'job_plantilla_terminado',

@@ -8,9 +8,13 @@ export const internalHeadersSchema = z.object({
 
 // 2. Esquema para el Body
 export const emitirSocketBodySchema = z.object({
-  evento: z.string().min(1, "El nombre del evento es obligatorio"),
-  payload: z.any(), // Acepta cualquier objeto JSON que envíe el Worker
-  room: z.string().optional(), // Opcional, por si se quiere hacer broadcast global
+  evento: z.literal('job_plantilla_terminado'),
+  payload: z.object({
+    idVersion: z.number().int().positive(),
+    mensaje: z.string().max(500),
+    status: z.literal('COMPLETADO'),
+  }).strict(),
+  room: z.string().regex(/^\d+$/),
 });
 export type EmitirSocketBody = z.infer<typeof emitirSocketBodySchema>;
 

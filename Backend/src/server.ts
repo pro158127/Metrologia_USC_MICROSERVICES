@@ -39,13 +39,15 @@ import internalRoutes from './routes/internal.route.js';
 import quoteStatusRoutes from './routes/quote.route.js';
 import archivosRoutes from './routes/archivos.routes.js';
 import { asegurarBucketExiste, s3Client, BUCKET_NAME } from './lib/s3Client.js';
+import { getAllowedOrigins } from './lib/origins.js';
 async function bootstrap() {
   const fastify = Fastify({ logger: true });
 
   // 1. Middleware Base
+  const allowedOrigins = new Set(getAllowedOrigins());
   await fastify.register(cors, {
-    origin: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true
   });
