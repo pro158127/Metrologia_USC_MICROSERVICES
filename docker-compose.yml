@@ -12,7 +12,8 @@ x-backend-env: &backend-env
   SMTP_USER: "${SMTP_USER:-}"
   SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
   SMTP_FROM: "${SMTP_FROM:-}"
-  DATABASE_URL_AWS: "${DATABASE_URL_AWS:?Define DATABASE_URL_AWS en el archivo .env}"
+  # La conexión AWS es opcional en el entorno local; DB_ENV decide cuál usar.
+  DATABASE_URL_AWS: "${DATABASE_URL_AWS:-}"
   REDIS_URL: "redis://redis_cache:6379"
   MINIO_ENDPOINT: "http://minio-storage:9000" # Para subir archivos por red interna
   # 🔥 ACTUALIZADO: El host público para descargas ahora es directo al 9000
@@ -110,16 +111,24 @@ services:
       - "3001"
     environment:
       <<: *backend-env
-      DIRECTOR_DEFAULT_PASSWORD: "${DIRECTOR_DEFAULT_PASSWORD:?Define DIRECTOR_DEFAULT_PASSWORD solo si se ejecuta el seed de desarrollo}"
     command: >
-      sh -c "cd /workspace && pnpm install && cd Backend && 
-             pnpm exec prisma generate && 
-             pnpm exec prisma db push &&
-             pnpm run db:seed && 
+      sh -c "cd /workspace &&
+             if [ ! -x node_modules/.bin/tsx ] || [ ! -x Frontend/node_modules/.bin/next ]; then
+               pnpm install --frozen-lockfile;
+             fi && cd Backend &&
+             pnpm exec prisma generate &&
              pnpm dev"
     volumes:
       - ./:/workspace
-      - shared_node_modules:/workspace/Backend/node_modules
+      - ./node_modules:/workspace/node_modules
+      - ./Backend/node_modules:/workspace/Backend/node_modules
+      - ./Frontend/node_modules:/workspace/Frontend/node_modules
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 90s
     depends_on:
       - postgres_db
       - redis_cache
@@ -138,10 +147,12 @@ services:
       <<: *backend-env
     volumes:
       - ./:/workspace
-      - shared_node_modules:/workspace/Backend/node_modules
+      - ./node_modules:/workspace/node_modules
+      - ./Backend/node_modules:/workspace/Backend/node_modules
+      - ./Frontend/node_modules:/workspace/Frontend/node_modules
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
       redis_cache:
         condition: service_healthy
     networks:
@@ -162,10 +173,12 @@ services:
       <<: *backend-env
     volumes:
       - ./:/workspace
-      - shared_node_modules:/workspace/Backend/node_modules
+      - ./node_modules:/workspace/node_modules
+      - ./Backend/node_modules:/workspace/Backend/node_modules
+      - ./Frontend/node_modules:/workspace/Frontend/node_modules
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
       redis_cache:
         condition: service_healthy
     networks:
@@ -182,10 +195,12 @@ services:
       <<: *backend-env
     volumes:
       - ./:/workspace
-      - shared_node_modules:/workspace/Backend/node_modules
+      - ./node_modules:/workspace/node_modules
+      - ./Backend/node_modules:/workspace/Backend/node_modules
+      - ./Frontend/node_modules:/workspace/Frontend/node_modules
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
       redis_cache:
         condition: service_healthy
     networks:
@@ -204,22 +219,48 @@ services:
       CI: "true"
       AUTH_SECRET: "${AUTH_SECRET:?Define AUTH_SECRET en el archivo .env}"
       DATABASE_URL_LOCAL: "${DATABASE_URL_LOCAL:?Define DATABASE_URL_LOCAL en el archivo .env}"
-      NEXT_PUBLIC_API_URL: "${PUBLIC_TUNNEL_URL:-http://localhost:3000}"
-      NEXT_PUBLIC_SOCKET_URL: "${PUBLIC_TUNNEL_URL:-http://localhost:3000}"
-      NEXT_PUBLIC_MINIO_URL: "${PUBLIC_TUNNEL_URL:-http://localhost:3000}"
-    command: sh -c "cd /workspace && pnpm install --no-frozen-lockfile && cd Frontend && pnpm dev -H 0.0.0.0"
+      AUTH_URL: "${AUTH_URL:-http://localhost:3000}"
+      BACKEND_INTERNAL_URL: "${BACKEND_INTERNAL_URL:-http://backend:3001}"
+      NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:3000}"
+      NEXT_PUBLIC_SOCKET_URL: "${NEXT_PUBLIC_SOCKET_URL:-http://localhost:3000}"
+      NEXT_PUBLIC_MINIO_URL: "${NEXT_PUBLIC_MINIO_URL:-http://localhost:3000}"
+    # Backend instala el workspace completo; evitar otra instalación en paralelo
+    # sobre los mismos volúmenes de dependencias.
+    command: sh -c "cd /workspace/Frontend && pnpm dev -H 0.0.0.0"
     volumes:
       - ./:/workspace
+      - ./node_modules:/workspace/node_modules
+      - ./Backend/node_modules:/workspace/Backend/node_modules
+      - ./Frontend/node_modules:/workspace/Frontend/node_modules
       - /workspace/Frontend/.next
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - metrologia_net
+
+  # Herramienta de aceptación de correo. imaplib pertenece a la biblioteca
+  # estándar de Python; este contenedor solo inspecciona el buzón de prueba.
+  imap_mail_check:
+    profiles: ["mail-test"]
+    build:
+      context: ./tests/imap-check
+      dockerfile: Dockerfile
+    environment:
+      IMAP_HOST: ${IMAP_HOST:-imap.gmail.com}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_USER: ${IMAP_USER:-}
+      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
+      IMAP_MAILBOX: ${IMAP_MAILBOX:-INBOX}
+      IMAP_SUBJECT_CONTAINS: ${IMAP_SUBJECT_CONTAINS:-}
+      IMAP_REQUIRED_ATTACHMENTS: ${IMAP_REQUIRED_ATTACHMENTS:-}
+      IMAP_TIMEOUT_SECONDS: ${IMAP_TIMEOUT_SECONDS:-90}
+      IMAP_POLL_SECONDS: ${IMAP_POLL_SECONDS:-5}
+    restart: "no"
 
 volumes:
   postgres_data:
   redis_data:
-  shared_node_modules:
 
 networks:
   metrologia_net:

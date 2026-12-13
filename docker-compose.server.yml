@@ -1,0 +1,293 @@
+name: metrologia-usc-interna
+
+x-backend-env: &backend-env
+  CI: "true"
+  PORT: 3001
+  DB_ENV: "local"
+  DATABASE_URL_LOCAL: "${DATABASE_URL_LOCAL:?Ejecute ./deploy-server.sh para generar la configuración}"
+  DATABASE_URL_AWS: ""
+  AUTH_SECRET: "${AUTH_SECRET:?Ejecute ./deploy-server.sh para generar la configuración}"
+  INTERNAL_API_SECRET: "${INTERNAL_API_SECRET:?Ejecute ./deploy-server.sh para generar la configuración}"
+  DIRECTOR_DEFAULT_PASSWORD: "${DIRECTOR_DEFAULT_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
+  CORS_ORIGINS: "${CORS_ORIGINS:?Ejecute ./deploy-server.sh para generar la configuración}"
+  FRONTEND_URL: "${FRONTEND_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
+  REDIS_URL: "redis://redis_cache:6379"
+  MINIO_ENDPOINT: "http://minio-storage:9000"
+  MINIO_PUBLIC_ENDPOINT: "${MINIO_PUBLIC_ENDPOINT:?Ejecute ./deploy-server.sh para generar la configuración}"
+  MINIO_PORT: 9000
+  MINIO_USE_SSL: "false"
+  MINIO_REGION: "us-east-1"
+  MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+  MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+  MINIO_BUCKET_NAME: "documentos-metrologia"
+  MINIO_BUCKET_BACKUP: "backups-metrologia"
+  MINIO_BUCKET_BACKUP_MINIO: "backups-minio-metrologia"
+  SMTP_HOST: "mailpit"
+  SMTP_PORT: 1025
+  SMTP_USER: ""
+  SMTP_PASSWORD: ""
+  SMTP_FROM: "Metrología USC <no-reply@usc.edu.co>"
+
+services:
+  postgres_db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: metrologia_db
+      POSTGRES_USER: "${POSTGRES_USER:?Ejecute ./deploy-server.sh para generar la configuración}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d metrologia_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [metrologia_net]
+
+  redis_cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [metrologia_net]
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Ejecute ./deploy-server.sh para generar la configuración}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      metrologia_net:
+        aliases: [minio-storage]
+
+  minio_init:
+    image: minio/mc:latest
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: >
+      until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done;
+      mc mb --ignore-existing local/documentos-metrologia;
+      mc mb --ignore-existing local/backups-metrologia;
+      mc mb --ignore-existing local/backups-minio-metrologia;
+      mc admin user add local "$$MINIO_ACCESS_KEY" "$$MINIO_SECRET_KEY" || true;
+      mc admin policy attach local readwrite --user "$$MINIO_ACCESS_KEY"
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Ejecute ./deploy-server.sh para generar la configuración}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
+      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+    depends_on:
+      minio:
+        condition: service_started
+    networks: [metrologia_net]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [metrologia_net]
+
+  bootstrap:
+    image: metrologia-usc-backend:internal
+    build:
+      context: ./Backend
+      dockerfile: DockerFile.backend
+    working_dir: /workspace/Backend
+    restart: "no"
+    environment: *backend-env
+    command: >
+      sh -ec "cd /workspace &&
+      pnpm install --frozen-lockfile &&
+      cd Backend && pnpm exec prisma generate &&
+      pnpm exec prisma db push &&
+      pnpm run db:seed"
+    volumes:
+      - ./:/workspace
+      - workspace_node_modules:/workspace/node_modules
+      - backend_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+      redis_cache:
+        condition: service_healthy
+      minio_init:
+        condition: service_completed_successfully
+    networks: [metrologia_net]
+
+  backend:
+    image: metrologia-usc-backend:internal
+    build:
+      context: ./Backend
+      dockerfile: DockerFile.backend
+    working_dir: /workspace/Backend
+    restart: unless-stopped
+    expose: ["3001"]
+    environment: *backend-env
+    command: sh -ec "cd /workspace/Backend && pnpm exec prisma generate && pnpm dev"
+    volumes:
+      - ./:/workspace:ro
+      - workspace_node_modules:/workspace/node_modules
+      - backend_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 90s
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      postgres_db:
+        condition: service_healthy
+      redis_cache:
+        condition: service_healthy
+      minio_init:
+        condition: service_completed_successfully
+    networks: [metrologia_net]
+
+  worker_documentos:
+    image: metrologia-usc-backend:internal
+    build:
+      context: ./Backend
+      dockerfile: DockerFile.backend
+    working_dir: /workspace/Backend
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 90s
+    command: ["node", "--import", "tsx", "src/workers/documentos.worker.ts"]
+    environment: *backend-env
+    volumes:
+      - ./:/workspace:ro
+      - workspace_node_modules:/workspace/node_modules
+      - backend_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [metrologia_net]
+
+  worker_datos:
+    image: metrologia-usc-backend:internal
+    build:
+      context: ./Backend
+      dockerfile: DockerFile.backend
+    working_dir: /workspace/Backend
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 90s
+    command: ["node", "--import", "tsx", "src/workers/plantillas.worker.ts"]
+    environment: *backend-env
+    volumes:
+      - ./:/workspace:ro
+      - workspace_node_modules:/workspace/node_modules
+      - backend_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [metrologia_net]
+
+  worker_cron:
+    image: metrologia-usc-backend:internal
+    build:
+      context: ./Backend
+      dockerfile: DockerFile.backend
+    working_dir: /workspace/Backend
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 90s
+    command: ["node", "--import", "tsx", "src/workers/cron.worker.ts"]
+    environment: *backend-env
+    volumes:
+      - ./:/workspace:ro
+      - workspace_node_modules:/workspace/node_modules
+      - backend_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [metrologia_net]
+
+  frontend:
+    image: metrologia-usc-frontend:internal
+    build:
+      context: ./Frontend
+      dockerfile: DockerFile.frontend
+    working_dir: /workspace/Frontend
+    restart: unless-stopped
+    expose: ["3000"]
+    environment:
+      CI: "true"
+      AUTH_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
+      AUTH_TRUST_HOST: "true"
+      AUTH_SECRET: "${AUTH_SECRET:?Ejecute ./deploy-server.sh para generar la configuración}"
+      DATABASE_URL_LOCAL: "${DATABASE_URL_LOCAL:?Ejecute ./deploy-server.sh para generar la configuración}"
+      BACKEND_INTERNAL_URL: "http://backend:3001"
+      NEXT_PUBLIC_API_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
+      NEXT_PUBLIC_SOCKET_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
+      NEXT_PUBLIC_MINIO_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
+      SMTP_HOST: "mailpit"
+      SMTP_PORT: 1025
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: "Metrología USC <no-reply@usc.edu.co>"
+    command: sh -ec "cd /workspace/Frontend && pnpm dev -H 0.0.0.0"
+    volumes:
+      - ./:/workspace:ro
+      - workspace_node_modules:/workspace/node_modules
+      - backend_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
+      - frontend_next:/workspace/Frontend/.next
+      - frontend_cache:/workspace/Frontend/.cache
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/Login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [metrologia_net]
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks: [metrologia_net]
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  workspace_node_modules:
+  backend_node_modules:
+  frontend_node_modules:
+  frontend_next:
+  frontend_cache:
+
+networks:
+  metrologia_net:
+    driver: bridge

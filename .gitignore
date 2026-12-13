@@ -56,3 +56,5 @@ next-env.d.ts
 
 # Documentación de trabajo local: no publicar ni incluir en commits.
 /docs-local/
+.deployment-credentials
+.deployment-credentials
