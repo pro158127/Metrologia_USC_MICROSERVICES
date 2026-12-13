@@ -4,11 +4,52 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_HOST="metrologia.usc.edu.co"
 ENV_FILE="$ROOT_DIR/.env.server"
+SMTP_FILE="$ROOT_DIR/.env.smtp"
 CREDENTIALS_FILE="$ROOT_DIR/.deployment-credentials"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.server.yml"
 
 compose() {
   docker compose --project-directory "$ROOT_DIR" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+}
+
+ensure_smtp_config() {
+  if [[ ! -e "$SMTP_FILE" ]]; then
+    umask 077
+    cat > "$SMTP_FILE" <<'EOF'
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=
+EOF
+    echo "Se creó .env.smtp como plantilla privada. Complételo con la cuenta Gmail antes de iniciar." >&2
+  fi
+  chmod 600 "$SMTP_FILE"
+}
+
+validate_smtp_config() {
+  python3 - "$SMTP_FILE" <<'PY'
+import sys
+from pathlib import Path
+
+values = {}
+for line in Path(sys.argv[1]).read_text().splitlines():
+    line = line.strip()
+    if not line or line.startswith('#') or '=' not in line:
+        continue
+    key, value = line.split('=', 1)
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    values[key.strip()] = value
+
+if not values.get('SMTP_USER') or not values.get('SMTP_PASSWORD'):
+    print('Falta SMTP_USER o SMTP_PASSWORD en .env.smtp. Configure una contraseña de aplicación de Gmail antes de iniciar.', file=sys.stderr)
+    sys.exit(1)
+if values.get('SMTP_HOST', 'smtp.gmail.com') != 'smtp.gmail.com' or values.get('SMTP_PORT', '587') != '587':
+    print('La configuración de Gmail debe usar smtp.gmail.com en el puerto 587.', file=sys.stderr)
+    sys.exit(1)
+PY
 }
 
 generate_config() {
@@ -44,11 +85,6 @@ AUTH_URL=http://$APP_HOST
 FRONTEND_URL=http://$APP_HOST
 CORS_ORIGINS=http://$APP_HOST
 MINIO_PUBLIC_ENDPOINT=http://$APP_HOST
-SMTP_HOST=mailpit
-SMTP_PORT=1025
-SMTP_USER=
-SMTP_PASSWORD=
-SMTP_FROM=Metrología USC <no-reply@usc.edu.co>
 EOF
   chmod 600 "$ENV_FILE"
 
@@ -68,6 +104,7 @@ EOF
 case "${1:-start}" in
   validate)
     generate_config
+    ensure_smtp_config
     command -v docker >/dev/null || { echo "Falta Docker Engine." >&2; exit 1; }
     docker compose version >/dev/null || { echo "Falta el plugin Docker Compose v2." >&2; exit 1; }
     compose config --quiet
@@ -89,6 +126,8 @@ case "${1:-start}" in
     command -v docker >/dev/null || { echo "Instale Docker Engine y el plugin Docker Compose v2." >&2; exit 1; }
     docker compose version >/dev/null || { echo "Instale el plugin Docker Compose v2." >&2; exit 1; }
     generate_config
+    ensure_smtp_config
+    validate_smtp_config
     if ! getent ahostsv4 "$APP_HOST" | awk '{print $1}' | grep -Eq '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'; then
       echo "El DNS $APP_HOST aún no resuelve desde esta VM. Verifique el registro interno antes de iniciar." >&2
       exit 1
@@ -97,9 +136,8 @@ case "${1:-start}" in
     compose config --quiet
     compose up -d --build
     echo "Servicio iniciado en http://$APP_HOST (acceso solo según el firewall de la red USC)."
-    echo "Correo de prueba: capturado por Mailpit; no se entrega a destinatarios reales."
+    echo "El envío de correo usa la cuenta Gmail configurada en .env.smtp y puede llegar a destinatarios reales."
     echo "Credenciales iniciales: ./deploy-server.sh credentials"
-    echo "Interfaz Mailpit: túnel SSH local al puerto 8025."
     ;;
   *)
     echo "Uso: $0 {start|validate|status|logs|credentials}" >&2

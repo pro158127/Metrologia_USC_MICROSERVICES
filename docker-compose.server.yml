@@ -22,11 +22,6 @@ x-backend-env: &backend-env
   MINIO_BUCKET_NAME: "documentos-metrologia"
   MINIO_BUCKET_BACKUP: "backups-metrologia"
   MINIO_BUCKET_BACKUP_MINIO: "backups-minio-metrologia"
-  SMTP_HOST: "mailpit"
-  SMTP_PORT: 1025
-  SMTP_USER: ""
-  SMTP_PASSWORD: ""
-  SMTP_FROM: "Metrología USC <no-reply@usc.edu.co>"
 
 services:
   postgres_db:
@@ -92,13 +87,6 @@ services:
         condition: service_started
     networks: [metrologia_net]
 
-  mailpit:
-    image: axllent/mailpit:latest
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:8025:8025"
-    networks: [metrologia_net]
-
   bootstrap:
     image: metrologia-usc-backend:internal
     build:
@@ -135,6 +123,7 @@ services:
     working_dir: /workspace/Backend
     restart: unless-stopped
     expose: ["3001"]
+    env_file: [".env.smtp"]
     environment: *backend-env
     command: sh -ec "cd /workspace/Backend && pnpm exec prisma generate && pnpm dev"
     volumes:
@@ -169,6 +158,7 @@ services:
     init: true
     stop_grace_period: 90s
     command: ["node", "--import", "tsx", "src/workers/documentos.worker.ts"]
+    env_file: [".env.smtp"]
     environment: *backend-env
     volumes:
       - ./:/workspace:ro
@@ -190,6 +180,7 @@ services:
     init: true
     stop_grace_period: 90s
     command: ["node", "--import", "tsx", "src/workers/plantillas.worker.ts"]
+    env_file: [".env.smtp"]
     environment: *backend-env
     volumes:
       - ./:/workspace:ro
@@ -211,6 +202,7 @@ services:
     init: true
     stop_grace_period: 90s
     command: ["node", "--import", "tsx", "src/workers/cron.worker.ts"]
+    env_file: [".env.smtp"]
     environment: *backend-env
     volumes:
       - ./:/workspace:ro
@@ -230,6 +222,7 @@ services:
     working_dir: /workspace/Frontend
     restart: unless-stopped
     expose: ["3000"]
+    env_file: [".env.smtp"]
     environment:
       CI: "true"
       AUTH_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
@@ -240,11 +233,6 @@ services:
       NEXT_PUBLIC_API_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
       NEXT_PUBLIC_SOCKET_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
       NEXT_PUBLIC_MINIO_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
-      SMTP_HOST: "mailpit"
-      SMTP_PORT: 1025
-      SMTP_USER: ""
-      SMTP_PASSWORD: ""
-      SMTP_FROM: "Metrología USC <no-reply@usc.edu.co>"
     command: sh -ec "cd /workspace/Frontend && pnpm dev -H 0.0.0.0"
     volumes:
       - ./:/workspace:ro

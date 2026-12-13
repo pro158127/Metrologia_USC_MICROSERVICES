@@ -6,16 +6,24 @@ Esta rama prepara un ambiente aislado de aceptación para `metrologia.usc.edu.co
 
 Requisitos en la VM: Ubuntu con Docker Engine, el plugin Docker Compose v2, `openssl`, `getent` y acceso de red a los registros de imágenes. El usuario de SSH debe poder ejecutar Docker.
 
-Después de clonar esta rama:
+Después de clonar esta rama, copie primero el archivo SMTP privado desde su computador a la VM. El archivo no está en Git:
+
+```bash
+scp .env.smtp metrologia@172.16.161.166:~/Metrologia_USC_NEXJS/.env.smtp
+ssh metrologia@172.16.161.166 'chmod 600 ~/Metrologia_USC_NEXJS/.env.smtp'
+```
+
+Ajuste usuario, IP o ruta si cambiaron. En la VM, continúe:
 
 ```bash
 cd Metrologia_USC_NEXJS
+chmod 600 .env.smtp
 ./deploy-server.sh
 ./deploy-server.sh credentials
 ./deploy-server.sh status
 ```
 
-El script verifica que el DNS interno resuelva a una dirección IPv4 privada, genera secretos aleatorios si aún no existe `.env.server`, valida Compose y construye/arranca el ambiente. La configuración y la contraseña inicial se guardan con permisos `0600` en archivos ignorados por Git. La cuenta inicial es `director@usc.edu.co`; la contraseña se consulta por SSH con `./deploy-server.sh credentials` y se debe cambiar tras el primer ingreso.
+El archivo `.env.smtp` debe contener `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASSWORD` y, opcionalmente, `SMTP_FROM`. Use una contraseña de aplicación de Google, no la contraseña normal de la cuenta. El script verifica que el usuario y la contraseña estén configurados antes de iniciar. La cuenta remitente debe autorizar el envío. El despliegue valida que el DNS interno resuelva a una dirección IPv4 privada, genera los demás secretos aleatorios si aún no existe `.env.server`, valida Compose y construye/arranca el ambiente. Los secretos se guardan en archivos ignorados por Git con permisos `0600`. La cuenta inicial es `director@usc.edu.co`; la contraseña se consulta por SSH con `./deploy-server.sh credentials` y se debe cambiar tras el primer ingreso.
 
 Comandos disponibles:
 
@@ -46,14 +54,12 @@ docker compose --env-file .env.server -f docker-compose.server.yml stop
 
 Vuelva al commit desplegado anteriormente y reconstruya la versión anterior solo si es compatible con el esquema ya aplicado. No ejecute `down -v`: borraría las bases y los archivos de MinIO. Si cambió el esquema y no hay compatibilidad hacia atrás, haga una restauración desde el respaldo aprobado o aplique un arreglo hacia delante. La coordinación de la VM corresponde al desarrollador; DNS y firewall corresponden a Gestión Tecnológica.
 
-La interfaz de Mailpit está enlazada solo a `127.0.0.1:8025` en la VM. Desde el computador de administración se puede abrir un túnel SSH local con `ssh -L 8025:127.0.0.1:8025 usuario@IP_DE_LA_VM` y visitar `http://localhost:8025`.
-
 ## Red, dominio y correo
 
-- El Compose publica la aplicación por HTTP en el puerto 80. PostgreSQL, Redis y MinIO quedan en la red privada de Docker; el puerto 8025 de Mailpit solo escucha en loopback.
+- El Compose publica la aplicación por HTTP en el puerto 80. PostgreSQL, Redis y MinIO quedan en la red privada de Docker. Mailpit no forma parte de este despliegue.
 - Gestión Tecnológica debe mantener el registro DNS interno apuntando a la VM y limitar el acceso al puerto 80 a la red USC. El script no cambia DNS ni reglas de firewall; aborta si el nombre no resuelve a una IP privada desde la VM.
-- Este ambiente no tiene TLS. No se debe publicar en Internet ni usar credenciales reales mientras continúe en HTTP. Para exposición más amplia, se requiere TLS institucional y una revisión de Seguridad.
-- Los correos de prueba se capturan en Mailpit y no llegan a clientes ni a buzones reales. Cuando TI defina el remitente institucional y la integración aprobada, se debe cambiar la configuración SMTP fuera de Git.
+- El acceso web continúa en HTTP y debe limitarse a la red interna USC. La conexión entre la aplicación y Gmail usa SMTP con STARTTLS. Los correos se envían a destinatarios reales; haga las pruebas iniciales solo con un buzón controlado y datos ficticios.
+- `.env.smtp` contiene credenciales reales y no se sube al repositorio. Manténgalo con permisos `0600`, transfiéralo por SSH/SCP y rote la contraseña de aplicación si el archivo queda expuesto. No pegue esas credenciales en terminales compartidas, tickets ni chats.
 
 ## Datos y actualizaciones
 
