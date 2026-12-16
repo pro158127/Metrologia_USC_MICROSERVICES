@@ -30,8 +30,43 @@ export const bitacoraDtoSchema = z.object({
   accion: z.string(),
   modulo: z.string(),
   ip: z.string(),
+  detalle: z.string(),
 });
 export type BitacoraDto = z.infer<typeof bitacoraDtoSchema>;
+
+function resumenBitacora(details: unknown): string {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return 'Evento registrado.';
+  const data = details as Record<string, unknown>;
+  const before = data.before && typeof data.before === 'object' && !Array.isArray(data.before)
+    ? data.before as Record<string, unknown> : {};
+  const after = data.after && typeof data.after === 'object' && !Array.isArray(data.after)
+    ? data.after as Record<string, unknown> : {};
+  const partes: string[] = [];
+  const texto = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  const instrumento = texto(data.instrumento || before.instrumento || after.instrumento);
+  const motivo = texto(data.motivo || data.descripcion);
+  const estadoAnterior = texto(data.estadoAnterior);
+  const estadoNuevo = texto(data.estadoNuevo);
+  const codigoAnterior = texto(data.codigoAnterior);
+  const codigo = texto(data.codigo);
+
+  if (instrumento) partes.push(`Instrumento: ${instrumento}`);
+  if (texto(after.estadoCalibracion)) partes.push(`Resultado: ${texto(after.estadoCalibracion)}`);
+  if (motivo) partes.push(`Motivo: ${motivo}`);
+  if (estadoAnterior || estadoNuevo) partes.push(`Estado OT: ${estadoAnterior || '—'} → ${estadoNuevo || '—'}`);
+  if (codigoAnterior || codigo) partes.push(`Versión: ${codigoAnterior || '—'} → ${codigo || '—'}`);
+  if (Array.isArray(data.asignaciones)) {
+    for (const item of data.asignaciones) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const asignacion = item as Record<string, unknown>;
+      const equipo = texto(asignacion.instrumento) || `Detalle ${texto(asignacion.idDetalle)}`;
+      const anterior = texto(asignacion.asignadoAnterior) || 'Sin asignar';
+      const nuevo = texto(asignacion.asignadoNuevo) || 'Sin asignar';
+      partes.push(`Asignación ${equipo}: ${anterior} → ${nuevo}`);
+    }
+  }
+  return (partes.join(' · ') || 'Evento registrado.').slice(0, 500);
+}
 
 export const rolRawToDtoSchema = z
   .object({
@@ -83,6 +118,7 @@ export const bitacoraRawToDtoSchema = z
     action: z.string(),
     tableName: z.string(),
     ip: z.string().nullish(),
+    details: z.unknown().optional(),
     usuarios: z
       .object({
         NOMBRE_COMPLETO: z.string(),
@@ -97,6 +133,7 @@ export const bitacoraRawToDtoSchema = z
     accion: raw.action,
     modulo: raw.tableName,
     ip: raw.ip || '0.0.0.0',
+    detalle: resumenBitacora(raw.details),
   }));
 export type BitacoraRaw = z.input<typeof bitacoraRawToDtoSchema>;
 

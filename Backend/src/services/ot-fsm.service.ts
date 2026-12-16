@@ -46,6 +46,15 @@ function entradaIbcCompleta(raw: Prisma.JsonValue | null | undefined): boolean {
   return ['E', 'T', 'D', 'A'].every((key) => typeof entrada[key] === 'boolean');
 }
 
+function hallazgoIbcDocumentado(
+  raw: Prisma.JsonValue | null | undefined,
+  observaciones?: string | null,
+): boolean {
+  const { entrada } = parseEstadoIbc(raw);
+  const tieneHallazgo = ['E', 'T', 'D', 'A'].some((key) => entrada[key] === false);
+  return !tieneHallazgo || Boolean(observaciones?.trim());
+}
+
 export interface ResultadoFSM {
   estadoAnterior: EstadoOT;
   estadoNuevo: EstadoOT;
@@ -53,7 +62,7 @@ export interface ResultadoFSM {
   condiciones: {
     recepcionOk: boolean;
     algunInstrumentoListo: boolean;
-    algunaCalibracionYEstampilla: boolean;
+    todosLosInstrumentosActivosCalibrados: boolean;
     algunCertificadoAprobado: boolean;
     todosCertificadosAprobados: boolean;
     pagoRealizado: boolean;
@@ -65,17 +74,24 @@ type PrismaTx = Prisma.TransactionClient;
 export function cabeceraRecepcionLista(recepcion: {
   FECHA_RECEPCION?: Date | null;
   NOMBRE_ENTREGA?: string | null;
-  NOMBRE_RECIBE?: string | null;
 } | null | undefined): boolean {
-  return Boolean(recepcion?.FECHA_RECEPCION && recepcion.NOMBRE_RECIBE?.trim());
+  // El nombre del usuario que registra/recibe ya no bloquea el avance de la OT.
+  // La recepción requiere fecha; la asignación se decide por IBC y estampilla.
+  return Boolean(recepcion?.FECHA_RECEPCION);
 }
 
 export function instrumentoListoParaAsignar(detalle: {
   ESTAMPILLA?: string | null;
   ESTADO_IBC?: Prisma.JsonValue | null;
+  OBSERVACIONES?: string | null;
 }): boolean {
   const estampilla = detalle.ESTAMPILLA?.trim();
-  return Boolean(estampilla && !/^TEMP-/i.test(estampilla) && entradaIbcCompleta(detalle.ESTADO_IBC));
+  return Boolean(
+    estampilla &&
+      !/^TEMP-/i.test(estampilla) &&
+      entradaIbcCompleta(detalle.ESTADO_IBC) &&
+      hallazgoIbcDocumentado(detalle.ESTADO_IBC, detalle.OBSERVACIONES),
+  );
 }
 
 type IdentidadUnidad = { ID_UNIDAD_FK?: string | null; ITEM?: number | null };
@@ -168,8 +184,13 @@ export async function evaluarTransicionesOT(
     });
   }
 
-  const algunaCalibracionYEstampilla = recDetallesValidos.some((detalle) =>
-    conCalibracion.has(detalle.ID_INSTRUMENTO));
+  // Una OT solo entra a calibración cuando todos los instrumentos activos
+  // quedaron vinculados a recepción, tienen estampilla e IBC completos y
+  // cuentan con calibración. Los retirados por baja lógica no están en pares.
+  const todosLosInstrumentosActivosCalibrados = otDetallesActivos.length > 0 &&
+    pares.length === otDetallesActivos.length &&
+    pares.every((detalle) => detalle != null && instrumentoListoParaAsignar(detalle) &&
+      conCalibracion.has(detalle.ID_INSTRUMENTO));
   const algunCertificadoAprobado = conCertificadoAprobado.size > 0;
   const todosCertificadosAprobados = pares.length > 0 && new Set(instrumentoIds).size === pares.length &&
     pares.every((detalle) => detalle != null && conCertificadoAprobado.has(detalle.ID_INSTRUMENTO));
@@ -179,7 +200,7 @@ export async function evaluarTransicionesOT(
   const condiciones = {
     recepcionOk,
     algunInstrumentoListo,
-    algunaCalibracionYEstampilla,
+    todosLosInstrumentosActivosCalibrados,
     algunCertificadoAprobado,
     todosCertificadosAprobados,
     pagoRealizado,
@@ -188,8 +209,9 @@ export async function evaluarTransicionesOT(
   const cumplidos: EstadoOT[] = [];
   if (recepcionOk) cumplidos.push(EstadoOT.En_recepción);
   if (recepcionOk && algunInstrumentoListo) cumplidos.push(EstadoOT.Asignada);
-  if (recepcionOk && algunaCalibracionYEstampilla) cumplidos.push(EstadoOT.En_calibración);
-  if (recepcionOk && (algunCertificadoAprobado || conCertificadoEnRevision.size > 0)) {
+  if (recepcionOk && todosLosInstrumentosActivosCalibrados) cumplidos.push(EstadoOT.En_calibración);
+  if (recepcionOk && todosLosInstrumentosActivosCalibrados &&
+      (algunCertificadoAprobado || conCertificadoEnRevision.size > 0)) {
     cumplidos.push(EstadoOT.Certificado_en_revisión);
   }
   if (todosCertificadosAprobados) {
@@ -275,7 +297,7 @@ export async function validarAsignacionPermitida(
   if (!ot || estado === EstadoOT.Creada) {
     throw new AppError(
       409,
-      'La asignación se habilita cuando hay un instrumento con estampilla e IBC de entrada completos.'
+      'La asignación requiere fecha de recepción y un instrumento con estampilla e IBC de entrada completos; si hay una condición roja, debe tener descripción.'
     );
   }
 
@@ -311,7 +333,7 @@ export async function validarAsignacionPermitida(
     throw new AppError(409, 'No se puede cambiar la asignación: este instrumento ya tiene una calibración iniciada.');
   }
   if (!cabeceraRecepcionLista(recepcion) || !detalle || !instrumentoListoParaAsignar(detalle)) {
-    throw new AppError(409, 'Completa la estampilla y los cuatro campos del IBC de entrada de este instrumento antes de asignarlo.');
+    throw new AppError(409, 'Completa la estampilla y los cuatro campos del IBC de entrada; si hay una condición en rojo, describe el hallazgo antes de asignar el instrumento.');
   }
 }
 export async function bloquearFlujoTecnicoOT(

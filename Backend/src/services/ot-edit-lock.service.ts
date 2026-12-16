@@ -3,7 +3,7 @@ import { AppError } from '../lib/errors.js';
 
 type Tx = Prisma.TransactionClient;
 
-/** Calibration protects identity/stamp/entry IBC; an approved certificate freezes all instrument metadata. */
+/** Protege la identidad y permite completar metadatos vacíos sin sustituir datos aprobados. */
 export async function validarIdentidadInstrumentosRecepcion(
   tx: Tx,
   idOT: number,
@@ -72,7 +72,12 @@ export async function validarIdentidadInstrumentosRecepcion(
     const entradaIBC = (valor: unknown): unknown => {
       if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return valor ?? {};
       const objeto = valor as Record<string, unknown>;
-      return objeto.entrada ?? objeto;
+      const entrada = (objeto.entrada ?? objeto) as Record<string, unknown>;
+      if (entrada && typeof entrada === 'object' && !Array.isArray(entrada) &&
+          Object.keys(entrada).every((clave) => ['E', 'T', 'D', 'A', 'salida'].includes(clave))) {
+        return Object.fromEntries(['E', 'T', 'D', 'A'].map((clave) => [clave, entrada[clave] ?? null]));
+      }
+      return entrada;
     };
     const estadoIbcActual = actual.ESTADO_IBC as unknown;
     const cambio = normalizar(recibido.instrumento) !== normalizar(actual.INSTRUMENTO) ||
@@ -82,13 +87,15 @@ export async function validarIdentidadInstrumentosRecepcion(
       throw new AppError(409, `No se puede cambiar el instrumento, la estampilla ni el IBC de entrada de "${actual.INSTRUMENTO}": la calibración ya inició.`);
     }
     if (idsCertificadosAprobados.has(actual.ID_INSTRUMENTO)) {
+      const sustituyeDato = (anterior: unknown, nuevo: unknown) =>
+        Boolean(normalizar(anterior)) && normalizar(nuevo) !== normalizar(anterior);
       const cambioDatosInstrumento =
         normalizar(recibido.tipoServicio) !== normalizar(actual.TIPO_SERVICIO) ||
-        normalizar(recibido.marca) !== normalizar(actual.MARCA) ||
-        normalizar(recibido.modelo) !== normalizar(actual.MODELO) ||
-        normalizar(recibido.serie) !== normalizar(actual.SERIE) ||
-        normalizar(recibido.codigoInventario) !== normalizar(actual.CODIGO_INVENTARIO) ||
-        normalizar(recibido.resolucion) !== normalizar(actual.RESOLUCION) ||
+        sustituyeDato(actual.MARCA, recibido.marca) ||
+        sustituyeDato(actual.MODELO, recibido.modelo) ||
+        sustituyeDato(actual.SERIE, recibido.serie) ||
+        sustituyeDato(actual.CODIGO_INVENTARIO, recibido.codigoInventario) ||
+        sustituyeDato(actual.RESOLUCION, recibido.resolucion) ||
         Boolean(recibido.sensorInt) !== Boolean(actual.TIPO_SENSOR_TEMP_init) ||
         Boolean(recibido.sensorExt) !== Boolean(actual.TIPO_SENSOR_TEMP_ext) ||
         normalizar(recibido.observaciones) !== normalizar(actual.OBSERVACIONES);

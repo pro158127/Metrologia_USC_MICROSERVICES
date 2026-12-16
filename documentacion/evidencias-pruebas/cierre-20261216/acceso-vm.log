@@ -1,0 +1,5 @@
+Verificación de conectividad institucional · 16-dic-2026
+Resolución DNS desde este equipo: sin respuesta
+SSH a VM institucional: sin conexión
+Resultado SSH: tiempo de espera agotado
+No se desplegó en la VM. Requiere acceso por red institucional, VPN o bastión autorizado.

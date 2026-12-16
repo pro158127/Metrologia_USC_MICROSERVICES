@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../lib/errors.js';
-import { assertPermission } from '../lib/permissions.js';
+import { assertAnyPermission, assertPermission } from '../lib/permissions.js';
 import { s3Client, BUCKET_NAME } from '../lib/s3Client.js';
 import {
   getSnapshotQueue,
@@ -12,6 +12,7 @@ import {
   getTarifasQueue,
 } from '../lib/queue/queue.js';
 import { asegurarBucketExiste } from '../lib/s3Client.js';
+import { FORMATO_XLSX, validarArchivo } from '../lib/validar-archivo.js';
 import { evaluarPlantillasOperativas } from '../services/plantillas-readiness.service.js';
 import {
   actualizarMappingBodySchema,
@@ -85,6 +86,7 @@ export default async function plantillasRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
       const idPlantilla = request.params.id;
 
       if (idPlantilla <= 0) {
@@ -121,7 +123,8 @@ export default async function plantillasRoutes(fastify: FastifyInstance) {
       preHandler: [fastify.authenticate],
       schema: { response: { 200: respuestaListaPlantillasSchema } },
     },
-    async () => {
+    async (request) => {
+      assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
       const plantillas = await fastify.prisma.plantillas.findMany({
         orderBy: { ID_PLANTILLA: 'desc' },
         include: {
@@ -153,6 +156,7 @@ export default async function plantillasRoutes(fastify: FastifyInstance) {
       },
     },
     async (request, reply) => {
+      assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
       const versionId = request.params.versionId;
       if (versionId <= 0) {
         throw new AppError(400, 'versionId inválido.');
@@ -207,6 +211,7 @@ export default async function plantillasRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
       const jobId = request.params.jobId;
       const queue = getSnapshotQueue();
       const job = await queue.getJob(jobId);
@@ -332,11 +337,12 @@ app.post(
       }
 
       const buffer = await data.toBuffer();
+      await validarArchivo(buffer, data.mimetype, data.filename, [FORMATO_XLSX]);
       const fileName = (data.fields?.fileName as any)?.value || data.filename || 'plantilla.xlsx';
       const templateType = (data.fields?.templateType as any)?.value || null;
       const inputSchemaRaw = (data.fields?.inputSchema as any)?.value || null;
 
-      // 💡 1. Sanitización: Limpiamos el nombre del archivo para MinIO/S3
+      // 1. Sanitización: limpiamos el nombre del archivo para el almacenamiento S3-compatible.
       const safeFileName = fileName
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
@@ -547,6 +553,7 @@ app.post(
           rutaUrl: version.documentos.RUTA_URL,
           fileName: version.documentos.NOMBRE,
           mapeoConfig,
+          clientIp: request.user?.clientIp ?? request.ip,
         }, { jobId });
       } catch (error) {
         await fastify.prisma.version_plantillas.updateMany({
@@ -632,6 +639,7 @@ app.post(
     },
   },
      async (request) => {
+    assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
     // 1. Captura y validación del parámetro
     const plantillaId = Number(request.params.plantillaId);
     
@@ -667,7 +675,14 @@ app.post(
   app.get(
     '/api/v1/plantillas/estado',
     { preHandler: [fastify.authenticate] },
-    async () => {
+    async (request) => {
+      assertAnyPermission(request, [
+        ['administracion', 'configurar_plantillas_documentos'],
+        ['cotizaciones', 'crear_editar'],
+        ['recepcion_de_equipos', 'registrar'],
+        ['ordenes_de_trabajo', 'crear_editar'],
+        ['ordenes_de_trabajo', 'asignar_tecnico'],
+      ]);
       const estado = await evaluarPlantillasOperativas(fastify.prisma);
       return { success: true as const, data: estado };
     }

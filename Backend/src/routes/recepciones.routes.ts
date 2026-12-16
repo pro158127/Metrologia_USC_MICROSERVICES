@@ -4,7 +4,8 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../lib/errors.js';
-import { assertPermission } from '../lib/permissions.js';
+import { registrarCorreoPendiente } from '../services/email-delivery.service.js';
+import { assertModuleAccess, assertPermission } from '../lib/permissions.js';
 import { generarConsecutivo } from '../services/consecutivo.service.js';
 import { siguienteVersionOT } from '../services/versionado-ot.service.js';
 import { evaluarTransicionesOT, vincularUnidadRecepcion } from '../services/ot-fsm.service.js';
@@ -44,14 +45,16 @@ type InstrumentoInput = InstrumentoRecepcionInput & { idUnidad?: string | null }
 
 const REC_INCLUDE = {
   recepcion_equipo_detalles: {
-    where: { OR: [{ activacion: true }, { activacion: null }] },
+    where: { OR: [{ activacion: true }, { activacion: null }, { ESTADO_CALIBRACION: 'NO_CALIBRABLE' }] },
     orderBy: { ITEM: 'asc' },
               include: { calibraciones: { select: { ID_INSTRUMENTO_FK: true, certificados: { select: { ESTADO_REVISION: true } } } } },
   },
   documentos: true,
   cotizaciones: { include: {
     clientes: true,
-    cotizacion_detalles: { where: { activacion: true }, orderBy: { ID_DETALLE: 'asc' } },
+      // `cotizacion_detalles.activacion` is non-nullable in the Prisma schema;
+      // including `activacion: null` makes Prisma reject this read at runtime.
+      cotizacion_detalles: { where: { activacion: true }, orderBy: { ID_DETALLE: 'asc' } },
   } },
   ordenes_trabajo: {
     include: {
@@ -254,7 +257,8 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
         response: { 200: recepcionesEnriquecidasResponseSchema },
       },
     },
-    async () => {
+    async (request) => {
+      assertModuleAccess(request, 'recepcion_de_equipos');
       const recepciones = await fastify.prisma.recepciones_equipo.findMany({
         where: { VIGENTE: true, activacion: { not: false } },
         include: {
@@ -317,8 +321,10 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
   app.get('/api/v1/recepciones/listado', {
     preHandler: [fastify.authenticate],
     schema: { response: { 200: datosInicialesResponseSchema.shape.recepciones } },
-  }, async () => (await consultarRecepciones()).map((recepcion) =>
-    recepcionEquipoRawToDtoSchema.parse(recepcion)));
+  }, async (request) => {
+    assertModuleAccess(request, 'recepcion_de_equipos');
+    return (await consultarRecepciones()).map((recepcion) => recepcionEquipoRawToDtoSchema.parse(recepcion));
+  });
 
   app.get(
     '/api/v1/recepciones',
@@ -328,7 +334,8 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
         response: { 200: datosInicialesResponseSchema },
       },
     },
-    async () => {
+    async (request) => {
+      assertModuleAccess(request, 'recepcion_de_equipos');
       const [recepciones, clientes, cotizaciones, ordenes, tarifas] =
         await fastify.prisma.$transaction([
           consultarRecepciones(),
@@ -727,6 +734,7 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
       schema: { params: recepcionParamsSchema },
     },
     async (request) => {
+      assertModuleAccess(request, 'recepcion_de_equipos');
       const recepcion = await fastify.prisma.recepciones_equipo.findUnique({
         where: { ID_RECEPCION: request.params.id },
         include: REC_INCLUDE,
@@ -1181,6 +1189,18 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
               codigos,
               agregados,
               retirados,
+              datosCompletados: instrumentosActualizados.flatMap((inst) => {
+                const anterior = inst.idInstrumento != null ? porId.get(inst.idInstrumento) : null;
+                if (!anterior) return [];
+                const valores: Array<[string, unknown, unknown]> = [
+                  ['marca', anterior.MARCA, inst.marca], ['modelo', anterior.MODELO, inst.modelo],
+                  ['serie', anterior.SERIE, inst.serie], ['codigoInventario', anterior.CODIGO_INVENTARIO, inst.codigoInventario],
+                  ['resolucion', anterior.RESOLUCION, inst.resolucion],
+                ];
+                const campos = valores.filter(([, antes, despues]) => !String(antes ?? '').trim() && Boolean(String(despues ?? '').trim()))
+                  .map(([campo]) => campo);
+                return campos.length ? [{ idInstrumento: inst.idInstrumento!, campos }] : [];
+              }),
               codigo: final!.CODIGO_RECEPCION,
               idCotizacion: actual.ID_COTIZACION_FK,
               idOrdenTrabajo: actual.ID_ORDEN_TRABAJO_FK,
@@ -1269,7 +1289,7 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
       let idOTPadreFinal: number | null = null;
       let codigoRecepcion = '';
 
-      const grupoDesactivado = await fastify.prisma.$transaction(async (tx) => {
+      const resultadoRetiro = await fastify.prisma.$transaction(async (tx) => {
         const rec = await tx.recepciones_equipo.findUnique({
           where: { ID_RECEPCION: id },
           include: { recepcion_equipo_detalles: true },
@@ -1282,6 +1302,9 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
         );
         if (!detalle) throw new AppError(404, 'Instrumento no encontrado en la recepción');
         await validarInstrumentoSinCertificado(tx, detalle.ID_INSTRUMENTO);
+        if (detalle.ESTAMPILLA?.trim()) {
+          throw new AppError(409, 'No se puede marcar como no calibrable porque el instrumento ya tiene una estampilla registrada.');
+        }
 
         const instrumentosActivos = rec.recepcion_equipo_detalles.filter((d) => d.activacion !== false);
         if (detalle.activacion === false) {
@@ -1290,22 +1313,14 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
         if (rec.ID_COTIZACION_FK && !detalle.ID_UNIDAD_FK) {
           throw new AppError(409, 'Consolida esta recepción para vincular el instrumento con la cotización antes de retirarlo.');
         }
-        if (instrumentosActivos.length === 1) {
-          const hayOtroGrupo = rec.ID_COTIZACION_FK != null && await tx.recepciones_equipo.count({
-            where: { ID_COTIZACION_FK: rec.ID_COTIZACION_FK, ID_RECEPCION: { not: id }, VIGENTE: true, activacion: true },
-          }) > 0;
-          if (!hayOtroGrupo) throw new AppError(409, 'La recepción debe conservar un instrumento si es el único grupo vigente.');
-          await desactivarGrupo(tx, id, {
-            idUsuario, ip, motivo: motivo ?? `Se retiró el último instrumento del grupo: ${detalle.INSTRUMENTO}.`,
-            observaciones, aprobo,
-          });
-          return true;
-        }
-
-        // 1. Soft delete en Recepción
+        // 1. Mantener el detalle como registro visible y reversible en Recepción.
         await tx.recepcion_equipo_detalles.update({
           where: { ID_INSTRUMENTO: idInstrumento },
-          data: { activacion: false },
+          data: {
+            activacion: false,
+            ESTADO_CALIBRACION: 'NO_CALIBRABLE',
+            MOTIVO_NO_CALIBRABLE: motivo!.trim(),
+          },
         });
 
         // 2. Soft delete en OT
@@ -1388,8 +1403,8 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
               instrumento: detalle.INSTRUMENTO,
               activacion: detalle.activacion,
             },
-            after: { activacion: false },
-            motivo: motivo ?? 'Sin motivo especificado',
+            after: { activacion: false, estadoCalibracion: 'NO_CALIBRABLE' },
+            motivo: motivo!.trim(),
           },
         });
 
@@ -1456,15 +1471,142 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
           id_usuario: idUsuario,
         });
 
-        return false;
+        return { grupoDesactivado: false, cotizacionRechazada: false };
       });
 
       return {
         ok: true as const,
-        grupoDesactivado,
-        message: grupoDesactivado ? 'El instrumento y su grupo se desactivaron.' : 'Instrumento desactivado en recepción, OT y cotización.',
+        grupoDesactivado: resultadoRetiro.grupoDesactivado,
+        cotizacionRechazada: resultadoRetiro.cotizacionRechazada,
+        message: resultadoRetiro.cotizacionRechazada
+          ? 'No quedaron instrumentos calibrables. La cotización se rechazó y el correo quedó registrado para envío.'
+          : 'Instrumento marcado como no calibrable. Sigue visible en recepción, queda fuera de la OT activa y se descuenta de la cotización.',
       };
     }
+  );
+
+  // Reactivación reversible de una unidad marcada no calibrable.
+  app.post(
+    '/api/v1/recepciones/:id/instrumentos/:idInstrumento/reactivar',
+    { preHandler: [fastify.authenticate], schema: { params: recepcionInstrumentoParamsSchema, response: { 200: respuestaSoftDeleteSchema } } },
+    async (request) => {
+      assertPermission(request, 'recepcion_de_equipos', 'registrar');
+      const { id, idInstrumento } = request.params;
+      const idUsuario = Number(request.user?.sub ?? 0);
+      const ip = request.ip;
+      const resultado = await fastify.prisma.$transaction(async (tx) => {
+        const rec = await tx.recepciones_equipo.findUnique({
+          where: { ID_RECEPCION: id }, include: { recepcion_equipo_detalles: true },
+        });
+        if (!rec) throw new AppError(404, 'Recepción no encontrada.');
+        await validarRecepcionEditable(tx, rec);
+        const detalle = rec.recepcion_equipo_detalles.find((fila) => fila.ID_INSTRUMENTO === idInstrumento);
+        if (!detalle || detalle.ESTADO_CALIBRACION !== 'NO_CALIBRABLE' || detalle.activacion !== false) {
+          throw new AppError(409, 'La unidad no está marcada como no calibrable.');
+        }
+        // No se reactiva una unidad con calibración creada: podría volver a la
+        // cola técnica y producir una segunda calibración/certificado.
+        await validarInstrumentoSinCertificado(tx, idInstrumento);
+
+        await tx.recepcion_equipo_detalles.update({
+          where: { ID_INSTRUMENTO: idInstrumento },
+          data: { activacion: true, ESTADO_CALIBRACION: null, MOTIVO_NO_CALIBRABLE: null },
+        });
+
+        const otDetalles = rec.ID_ORDEN_TRABAJO_FK ? await tx.orden_trabajo_detalles.findMany({
+          where: { ID_ORDEN_TRABAJO_FK: rec.ID_ORDEN_TRABAJO_FK },
+        }) : [];
+        const otDetalle = vincularUnidadRecepcion(detalle, otDetalles);
+        if (rec.ID_ORDEN_TRABAJO_FK && !otDetalle) {
+          throw new AppError(409, 'No se pudo vincular la unidad con la OT para reactivarla.');
+        }
+        if (otDetalle) await tx.orden_trabajo_detalles.update({
+          where: { ID_DETALLE: otDetalle.ID_DETALLE }, data: { activacion: true },
+        });
+
+        let cotizacionCambio = false;
+        if (rec.ID_COTIZACION_FK && detalle.ID_UNIDAD_FK) {
+          const cot = await tx.cotizaciones.findUnique({
+            where: { ID_COTIZACION: rec.ID_COTIZACION_FK }, include: { cotizacion_detalles: true },
+          });
+          if (!cot) throw new AppError(404, 'Cotización asociada no encontrada.');
+          const servicios = new Map<string, string>();
+          for (const linea of cot.cotizacion_detalles) {
+            for (const unidad of linea.ID_UNIDADES ?? []) servicios.set(unidad, linea.TIPO_SERVICIO);
+          }
+          const servicio = otDetalle?.TIPO_SERVICIO ?? cot.cotizacion_detalles.find((linea) =>
+            linea.EQUIPO_DESCRIPCION.trim().toLowerCase() === detalle.INSTRUMENTO.trim().toLowerCase() &&
+            (linea.sitio ?? 'LABORATORIO') === rec.SITIO_CALIBRACION,
+          )?.TIPO_SERVICIO ?? servicios.get(detalle.ID_UNIDAD_FK);
+          if (!servicio) throw new AppError(409, 'No se encontró el servicio original de la unidad para restaurar la cotización.');
+          const unidades = rec.recepcion_equipo_detalles
+            .filter((fila) => fila.activacion !== false && fila.ID_INSTRUMENTO !== idInstrumento)
+            .concat({ ...detalle, activacion: true })
+            .map((fila) => ({
+              instrumento: fila.INSTRUMENTO,
+              idUnidad: fila.ID_UNIDAD_FK,
+              tipoServicio: otDetalles.find((ot) => ot.ID_UNIDAD_FK === fila.ID_UNIDAD_FK)?.TIPO_SERVICIO ??
+                servicios.get(fila.ID_UNIDAD_FK ?? '') ?? (fila.ID_INSTRUMENTO === idInstrumento ? servicio : undefined),
+            }));
+          const sync = await sincronizarCotizacionDesdeRecepcion(
+            tx,
+            rec.ID_COTIZACION_FK,
+            unidades,
+            normalizarSitio(rec.SITIO_CALIBRACION),
+            'reconciliar',
+          );
+          cotizacionCambio = sync.cambio;
+        }
+
+        const nuevoCodigo = await generarConsecutivo(tx, 'REC', rec.CODIGO_RECEPCION);
+        const estadoRecepcion = calcularEstadoRecepcion(
+          rec.recepcion_equipo_detalles
+            .filter((fila) => fila.activacion !== false || fila.ID_INSTRUMENTO === idInstrumento)
+            .map((fila) => ({
+              instrumento: fila.INSTRUMENTO,
+              marca: fila.MARCA,
+              modelo: fila.MODELO,
+              serie: fila.SERIE,
+              codigoInventario: fila.CODIGO_INVENTARIO,
+              resolucion: fila.RESOLUCION,
+              estadoIBC: fila.ESTADO_IBC,
+            })),
+          {
+            fechaRecepcion: rec.FECHA_RECEPCION.toISOString(),
+            fechaSalida: rec.FECHA_SALIDA?.toISOString(),
+            nombreRecibe: rec.NOMBRE_RECIBE,
+            nombreEmpaca: rec.NOMBRE_EMPACA,
+            accesorios: rec.ACCESORIOS,
+            nombreRecibeServicio: rec.NOMBRE_RECIBE_SERVICIO,
+          },
+          rec.NOMBRE_RECIBE ?? '',
+        );
+        await tx.recepciones_equipo.update({ where: { ID_RECEPCION: id }, data: { CODIGO_RECEPCION: nuevoCodigo, ESTADO: estadoRecepcion } });
+        let idOTPadreFinal: number | null = null;
+        if (rec.ID_ORDEN_TRABAJO_FK) {
+          const ot = await tx.ordenes_trabajo.findUnique({ where: { ID_ORDEN_TRABAJO: rec.ID_ORDEN_TRABAJO_FK }, select: { CODIGO_OT: true, VERSION: true } });
+          if (ot) await tx.ordenes_trabajo.update({ where: { ID_ORDEN_TRABAJO: rec.ID_ORDEN_TRABAJO_FK }, data: await siguienteVersionOT(tx, ot) });
+          const otConPadre = await tx.ordenes_trabajo.findUnique({ where: { ID_ORDEN_TRABAJO: rec.ID_ORDEN_TRABAJO_FK }, select: { ID_OT_PADRE_FK: true } });
+          if (otConPadre?.ID_OT_PADRE_FK && await sincronizarOTMaestraDesdeRecepcion(tx, otConPadre.ID_OT_PADRE_FK)) {
+            idOTPadreFinal = otConPadre.ID_OT_PADRE_FK;
+          }
+        }
+        if (rec.ID_COTIZACION_FK && cotizacionCambio) {
+          const cot = await tx.cotizaciones.findUniqueOrThrow({ where: { ID_COTIZACION: rec.ID_COTIZACION_FK }, select: { CODIGO_COTIZACION: true } });
+          await tx.cotizaciones.update({ where: { ID_COTIZACION: rec.ID_COTIZACION_FK }, data: { CODIGO_COTIZACION: await generarConsecutivo(tx, 'COT', cot.CODIGO_COTIZACION), UPDATED_AT: new Date() } });
+          await generarCotizacionDesdeRecepcion(tx, rec.ID_COTIZACION_FK, idUsuario);
+        }
+        await registrarBitacora(tx, { action: 'UPDATE', tableName: 'recepcion_equipo_detalles', recordId: idInstrumento, userId: idUsuario, ip,
+          details: { cambio: 'REACTIVAR_NO_CALIBRABLE', motivoAnterior: detalle.MOTIVO_NO_CALIBRABLE, estadoAnterior: 'NO_CALIBRABLE', estadoNuevo: 'ACTIVO' } });
+        if (rec.ID_COTIZACION_FK) await registrarHistorialRecepcion(tx, rec.ID_COTIZACION_FK,
+          `Unidad reactivada desde Recepción · ${detalle.INSTRUMENTO} · ${nuevoCodigo}`, 'Se habilitó nuevamente para revisión y asignación.', String(idUsuario));
+        await registrarGeneracionPendiente(tx, 'actualizacion_recepcion', { tipo: 3, id_registro: id, codigo_actual: nuevoCodigo, tipo_entry: 'prod', id_usuario: idUsuario });
+        if (rec.ID_ORDEN_TRABAJO_FK) await registrarGeneracionPendiente(tx, 'actualizacion_orden', { tipo: 2, id_registro: rec.ID_ORDEN_TRABAJO_FK, codigo_actual: null, tipo_entry: 'prod', id_usuario: idUsuario });
+        if (idOTPadreFinal) await registrarGeneracionPendiente(tx, 'actualizacion_orden', { tipo: 2, id_registro: idOTPadreFinal, codigo_actual: null, tipo_entry: 'prod', id_usuario: idUsuario });
+        return { nuevoCodigo };
+      });
+      return { ok: true as const, message: `Instrumento reactivado en la recepción ${resultado.nuevoCodigo}. Verifica estampilla e IBC antes de asignarlo.` };
+    },
   );
 
   // ==========================================================================
@@ -1473,8 +1615,9 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
   async function desactivarGrupo(
     tx: Prisma.TransactionClient,
     idRecepcion: number,
-    { idUsuario, ip, motivo, observaciones, aprobo }: {
+    { idUsuario, ip, motivo, observaciones, aprobo, noCalibrable }: {
       idUsuario: number; ip: string; motivo: string | null; observaciones: string | null; aprobo: string;
+      noCalibrable?: boolean;
     },
   ) {
     const rec = await tx.recepciones_equipo.findUnique({
@@ -1533,10 +1676,57 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
       activos.flatMap((equipo) => equipo.ID_UNIDAD_FK ? [equipo.ID_UNIDAD_FK] : []),
     )) {
       const cotizacion = await tx.cotizaciones.findUniqueOrThrow({ where: { ID_COTIZACION: rec.ID_COTIZACION_FK } });
-      await tx.cotizaciones.update({
-        where: { ID_COTIZACION: cotizacion.ID_COTIZACION },
-        data: { CODIGO_COTIZACION: await generarConsecutivo(tx, 'COT', cotizacion.CODIGO_COTIZACION), UPDATED_AT: new Date() },
+      const unidadesVigentes = await tx.cotizacion_detalles.count({
+        where: { ID_COTIZACION_FK: cotizacion.ID_COTIZACION, activacion: true, CANTIDAD: { gt: 0 } },
       });
+      const motivoCierre = `Sin instrumentos calibrables: ${motivo?.trim() || 'no especificado'}`;
+      const rechazarCotizacion = noCalibrable === true && unidadesVigentes === 0 && cotizacion.ESTADO !== 'RECHAZADA';
+      const cotizacionActualizadaRegistro = await tx.cotizaciones.update({
+        where: { ID_COTIZACION: cotizacion.ID_COTIZACION },
+        data: {
+          CODIGO_COTIZACION: await generarConsecutivo(tx, 'COT', cotizacion.CODIGO_COTIZACION),
+          UPDATED_AT: new Date(),
+          ...(rechazarCotizacion ? { ESTADO: 'RECHAZADA', MOTIVO_RECHAZO: motivoCierre } : {}),
+        },
+      });
+      if (rechazarCotizacion) {
+        await tx.historial_estado_cotizacion.create({ data: {
+          ID_COTIZACION_FK: cotizacion.ID_COTIZACION,
+          ESTADO_ANTERIOR: cotizacion.ESTADO,
+          ESTADO_NUEVO: 'RECHAZADA',
+          ID_USUARIO_FK: idUsuario,
+          MOTIVO: motivoCierre,
+        } });
+        await tx.seguimientos_comerciales.create({ data: {
+          ID_COTIZACION_FK: cotizacion.ID_COTIZACION,
+          TIPO: 'RECHAZO',
+          DESCRIPCION: `Cotización ${cotizacionActualizadaRegistro.CODIGO_COTIZACION} cerrada porque ningún instrumento pudo calibrarse.`,
+          RESULTADO: 'RECHAZADO',
+          ID_USUARIO_FK: idUsuario || null,
+          ORIGEN: 'SISTEMA',
+        } });
+        const cotizacionConCliente = await tx.cotizaciones.findUniqueOrThrow({
+          where: { ID_COTIZACION: cotizacion.ID_COTIZACION },
+          include: { clientes: { select: { RAZON_SOCIAL: true, CORREO: true } } },
+        });
+        await registrarCorreoPendiente(tx, {
+          to: cotizacionConCliente.clientes?.CORREO?.trim() || 'SIN_CORREO_CONFIGURADO',
+          subject: `Cotización ${cotizacionActualizadaRegistro.CODIGO_COTIZACION}: instrumentos no calibrables`,
+          template_type: 'rechazo_no_calibrable',
+          context_data: {
+            nombreCliente: cotizacionConCliente.clientes?.RAZON_SOCIAL ?? 'Cliente',
+            codigoCotizacion: cotizacionActualizadaRegistro.CODIGO_COTIZACION,
+            motivo: motivoCierre,
+            instrumentos: activos.map((equipo) => ({ nombre: equipo.INSTRUMENTO, motivo: motivoCierre })),
+          },
+          id_registro: cotizacion.ID_COTIZACION,
+          id_cotizacion: cotizacion.ID_COTIZACION,
+          modulo_origen: 'cotizaciones',
+          tabla_origen: 'cotizaciones',
+          tipo_entry: 'prod',
+          notificar_usuario_id: idUsuario || null,
+        });
+      }
       cotizacionActualizada = cotizacion.ID_COTIZACION;
     }
 
@@ -1547,8 +1737,8 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
       userId: idUsuario,
       ip,
       details: {
-        before: { codigo: rec.CODIGO_RECEPCION, activacion: true },
-        after: { activacion: false },
+            before: { codigo: rec.CODIGO_RECEPCION, activacion: true },
+            after: { activacion: false, estadoCalibracion: 'NO_CALIBRABLE' },
         motivo: motivo ?? 'Sin motivo especificado',
       },
     });
@@ -1635,6 +1825,7 @@ export default async function recepcionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertModuleAccess(request, 'recepcion_de_equipos');
       const rec = await fastify.prisma.recepciones_equipo.findUnique({
         where: { ID_RECEPCION: request.params.id },
       });

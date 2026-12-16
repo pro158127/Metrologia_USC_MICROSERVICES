@@ -1,0 +1,18 @@
+TAP version 13
+# [QA rendimiento] 10 usuarios, 30 consultas, p50=185 ms, p95=217 ms
+# [QA rendimiento] 50 usuarios, 150 consultas, p50=530 ms, p95=1214 ms
+# Subtest: permisos reales por rol, sesión revocada y bitácora
+ok 1 - permisos reales por rol, sesión revocada y bitácora
+  ---
+  duration_ms: 15306.730046
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16010.837202

@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: flujos pendientes con PostgreSQL, SeaweedFS y Mailpit aislados
+ok 1 - flujos pendientes con PostgreSQL, SeaweedFS y Mailpit aislados
+  ---
+  duration_ms: 30689.920615
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 31121.717763

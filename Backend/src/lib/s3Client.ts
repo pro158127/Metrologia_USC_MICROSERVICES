@@ -2,31 +2,31 @@ import { S3Client,HeadBucketCommand,CreateBucketCommand } from '@aws-sdk/client-
 import { Readable } from 'stream';
 import { requiredEnv } from './env.js';
 
-const minioEndpoint = process.env.MINIO_ENDPOINT || 'http://minio-storage:9000';
-const minioAccessKey = requiredEnv('MINIO_ACCESS_KEY');
-const minioSecretKey = requiredEnv('MINIO_SECRET_KEY');
-const minioRegion = process.env.MINIO_REGION || 'us-east-1';
+const objectStorageEndpoint = process.env.OBJECT_STORAGE_ENDPOINT || 'http://seaweedfs:8333';
+const objectStorageAccessKey = requiredEnv('OBJECT_STORAGE_ACCESS_KEY');
+const objectStorageSecretKey = requiredEnv('OBJECT_STORAGE_SECRET_KEY');
+const objectStorageRegion = process.env.OBJECT_STORAGE_REGION || 'us-east-1';
 
-// 1. CLIENTE INTERNO (Workers/Backend -> MinIO dentro de la red de Docker)
+// 1. Cliente interno (workers/backend -> almacenamiento S3 dentro de Docker).
 export const s3Client = new S3Client({
-  endpoint: minioEndpoint,
-  region: minioRegion,
+  endpoint: objectStorageEndpoint,
+  region: objectStorageRegion,
   credentials: {
-    accessKeyId: minioAccessKey,
-    secretAccessKey: minioSecretKey,
+    accessKeyId: objectStorageAccessKey,
+    secretAccessKey: objectStorageSecretKey,
   },
   forcePathStyle: true,
 });
 
-// 2. CLIENTE PÚBLICO (Exclusivo para presigned URLs de descarga hacia el navegador)
+// 2. Cliente público, usado solo para enlaces firmados de descarga.
 export const s3ClientPublic = new S3Client({
-  endpoint: process.env.MINIO_PUBLIC_ENDPOINT || minioEndpoint,
-  region: minioRegion,
+  endpoint: process.env.OBJECT_STORAGE_PUBLIC_ENDPOINT || objectStorageEndpoint,
+  region: objectStorageRegion,
   credentials: {
-    accessKeyId: minioAccessKey,
-    secretAccessKey: minioSecretKey,
+    accessKeyId: objectStorageAccessKey,
+    secretAccessKey: objectStorageSecretKey,
   },
-  forcePathStyle: true, // ✅ Obligatorio en MinIO para rutas tipo /bucket/archivo
+  forcePathStyle: true,
 });
 
 async function asegurarBucketExiste(s3ClientParam: S3Client = s3Client, bucketName:string = "documentos-metrologia") {
@@ -46,7 +46,7 @@ async function asegurarBucketExiste(s3ClientParam: S3Client = s3Client, bucketNa
   }
 }
 export { asegurarBucketExiste };
-export const BUCKET_NAME = requiredEnv('MINIO_BUCKET_NAME');
+export const BUCKET_NAME = requiredEnv('OBJECT_STORAGE_BUCKET_NAME');
 
 export async function streamToBuffer(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];

@@ -23,7 +23,7 @@ async function processSnapshot(jobData: SnapshotJobData): Promise<{ versionId: n
 
   const s3Response = await s3Client.send(getCommand);
   if (!s3Response.Body) {
-    throw new Error(`Archivo vacío en MinIO para: ${rutaUrl}`);
+    throw new Error(`Archivo vacío en almacenamiento de objetos: ${rutaUrl}`);
   }
 
   const buffer = await streamToBuffer(s3Response.Body as any);

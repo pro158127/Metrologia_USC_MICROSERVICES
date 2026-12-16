@@ -1,0 +1,4 @@
+Compose desarrollo aislado con datos sintéticos y sin SMTP externo.
+Login HTTP 200 cookie de sesión True
+Sesión HTTP 200 usuario True
+Dashboard HTTP 200 contenido 45785

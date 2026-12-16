@@ -9,11 +9,13 @@ import {
   deleteObject,
   getObjectBuffer,
   getObjectWithMetadata,
-  getSignedObjectUrl,
   uploadBuffer,
-} from '../lib/minioClient.js';
+} from '../lib/objectStorageClient.js';
 import { getStampPdfQueue } from '../lib/queue/queue.js';
 import { evaluarSellosOperativos } from '../services/sellos-readiness.service.js';
+import { autorizarDocumento } from '../services/documento-acceso.service.js';
+import { esAcreditado } from '../services/acreditacion.service.js';
+import { FORMATOS_DOCUMENTO, validarArchivo } from '../lib/validar-archivo.js';
 import {
   idParamSchema,
   jobIdParamSchema,
@@ -42,17 +44,8 @@ function parseJsonField<T>(value: string | undefined, fallback: T): T {
 }
 
 async function conUrlFirmada(dto: PlantillaSelloDto): Promise<PlantillaSelloDto> {
-  let templatePdfUrl: string | null = null;
-  if (dto.templatePdfKey) {
-    try {
-      templatePdfUrl = await getSignedObjectUrl(dto.templatePdfKey, 3600);
-    } catch {
-      templatePdfUrl = null;
-    }
-  }
-  // El listado solo necesita la URL firmada. Leer cada PDF de MinIO para
-  // calcular su tamaño hacía que Administración esperara por todos los sellos.
-  // La pantalla obtiene las dimensiones al renderizar el PDF en el navegador.
+  const templatePdfUrl = dto.templatePdfKey
+    ? `/api/documentos/stream?key=${encodeURIComponent(dto.templatePdfKey)}` : null;
   return { ...dto, templatePdfUrl, templatePdfWidth: null, templatePdfHeight: null };
 }
 
@@ -116,7 +109,8 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
       preHandler: [fastify.authenticate],
       schema: { response: { 200: respuestaPlantillasSellosSchema } },
     },
-    async () => {
+    async (request) => {
+      assertPermission(request, 'firma_sello_y_certificacion', 'configurar_sello_logo_plantilla');
       const rows = await fastify.prisma.plantillas_sellos.findMany({
         orderBy: { ID_PLANTILLA_SELLO: 'asc' },
       });
@@ -126,17 +120,18 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
       return { ok: true as const, data };
     }
   );
-  // ENDPOINT: Proxy para servir archivos de MinIO directamente al Frontend
+  // ENDPOINT: Proxy para servir archivos del almacenamiento directamente al Frontend
   app.get(
     '/api/v1/sellos/ver/*',
     { preHandler: [fastify.authenticate] },
     async (request, reply) => {
-      // Capturamos toda la ruta de la llave de MinIO que viene después de /ver/
+      // Capturamos toda la ruta de la key que viene después de /ver/
       const key = (request.params as any)['*'];
       
       if (!key) {
         throw new AppError(400, 'Llave del archivo no proporcionada');
       }
+      await autorizarDocumento(fastify.prisma, request, key);
 
       try {
         const { buffer, contentType } = await getObjectWithMetadata(key);
@@ -152,7 +147,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
           .header('Content-Type', mime)
           .send(buffer);
       } catch (error) {
-        console.error('Error sirviendo archivo de MinIO:', error);
+        console.error('Error sirviendo archivo del almacenamiento de objetos:', error);
         throw new AppError(404, 'Archivo no encontrado en el servidor de almacenamiento');
       }
     }
@@ -168,6 +163,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertPermission(request, 'firma_sello_y_certificacion', 'configurar_sello_logo_plantilla');
       const row = await fastify.prisma.plantillas_sellos.findUnique({
         where: { ID_PLANTILLA_SELLO: request.params.id },
       });
@@ -197,6 +193,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
         if (!fileMime || !ALLOWED_MIMETYPES.includes(fileMime)) {
           throw new AppError(415, 'La plantilla base debe ser un PDF o una imagen (PNG/JPG)');
         }
+        await validarArchivo(fileBuffer, fileMime, fileName ?? '', FORMATOS_DOCUMENTO);
         
         // ✅ SANITIZACIÓN: Elimina espacios y caracteres especiales
         const originalName = (fileName || 'plantilla.pdf').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\.-]/g, '');
@@ -246,6 +243,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
         if (!fileMime || !ALLOWED_MIMETYPES.includes(fileMime)) {
           throw new AppError(415, 'La plantilla base debe ser un PDF o una imagen (PNG/JPG)');
         }
+        await validarArchivo(fileBuffer, fileMime, fileName ?? '', FORMATOS_DOCUMENTO);
         
         // ✅ SANITIZACIÓN: Elimina espacios y caracteres especiales
         const originalName = (fileName || 'plantilla.pdf').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\.-]/g, '');
@@ -348,6 +346,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
       if (!fileBuffer || !fileMime || !ALLOWED_MIMETYPES.includes(fileMime)) {
         throw new AppError(415, 'Debe adjuntarse un PDF (application/pdf)');
       }
+      await validarArchivo(fileBuffer, fileMime, fileName ?? '', FORMATOS_DOCUMENTO);
 
       const sello = await fastify.prisma.plantillas_sellos.findUnique({
         where: { ID_PLANTILLA_SELLO: selloId },
@@ -355,13 +354,18 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
       if (!sello) {
         throw new AppError(404, 'Plantilla de sello no encontrada');
       }
+      if (!sello.NOMBRE.toUpperCase().includes('ACREDITAD')) {
+        throw new AppError(400, 'La plantilla no indica si corresponde a un servicio acreditado.');
+      }
+      assertPermission(request, 'firma_sello_y_certificacion', esAcreditado(sello.NOMBRE)
+        ? 'firmar_sellar_acreditados' : 'firmar_sellar_no_acreditados');
       if (!sello.TEMPLATE_PDF_KEY) {
         throw new AppError(400, 'La plantilla no tiene un PDF base asignado');
       }
 
       // ✅ SANITIZACIÓN: Evitamos problemas en la cola BullMQ
       const inputFileName = (fileName || 'documento.pdf').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\.-]/g, '');
-      const tempInputKey = `${TEMP_INPUT_PREFIX}${Date.now()}_${inputFileName}`;
+      const tempInputKey = `${TEMP_INPUT_PREFIX}${randomUUID()}_${inputFileName}`;
       
       await uploadBuffer(tempInputKey, fileBuffer, fileMime, { originalName: inputFileName });
 
@@ -372,6 +376,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
         selloId,
         tempInputKey,
         outputDocumentName,
+        usuarioId: Number(request.user?.sub),
       });
 
       return reply.code(202).send({
@@ -391,10 +396,15 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertAnyPermission(request, [
+        ['firma_sello_y_certificacion', 'firmar_sellar_acreditados'],
+        ['firma_sello_y_certificacion', 'firmar_sellar_no_acreditados'],
+      ]);
       const queue = getStampPdfQueue();
       const job = await queue.getJob(request.params.jobId);
 
       if (!job) throw new AppError(404, 'Job no encontrado');
+      if (job.data.usuarioId !== Number(request.user?.sub)) throw new AppError(403, 'No tienes permiso para consultar este trabajo.');
 
       const state = await job.getState();
 
@@ -474,7 +484,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
           try {
             templateBuffer = await getObjectBuffer(sello.TEMPLATE_PDF_KEY);
           } catch (e) {
-            console.error('Error al recuperar la plantilla de MinIO:', e);
+            console.error('Error al recuperar la plantilla del almacenamiento de objetos:', e);
           }
         }
       }
@@ -489,7 +499,7 @@ export default async function sellosRoutes(fastify: FastifyInstance) {
         layout: {
           documentArea,
           watermarkAreas,
-          documentOpacity: 0.88,
+          documentOpacity: 1,
         },
       });
 

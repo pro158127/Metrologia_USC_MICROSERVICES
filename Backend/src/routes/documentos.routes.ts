@@ -3,9 +3,12 @@ import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { Readable } from 'stream';
 import { s3Client, BUCKET_NAME, streamToBuffer } from '../lib/s3Client.js';
 import { AppError } from '../lib/errors.js';
+import { randomUUID } from 'node:crypto';
+import { autorizarDocumento } from '../services/documento-acceso.service.js';
+import { FORMATOS_DOCUMENTO, FORMATO_XLS, FORMATO_XLSX, validarArchivo } from '../lib/validar-archivo.js';
 
 /**
- * Sanitiza nombres de archivo para generar Keys compatibles con S3/MinIO.
+ * Sanitiza nombres de archivo para generar keys compatibles con S3.
  * Remueve tildes, convierte espacios/caracteres especiales a guiones bajos.
  */
 function sanitizeFileName(fileName: string): string {
@@ -76,18 +79,19 @@ export default async function documentosRoutes(fastify: FastifyInstance) {
     }
 
     const buffer = await data.toBuffer();
+    const mimeValidado = await validarArchivo(buffer, data.mimetype, data.filename, [...FORMATOS_DOCUMENTO, FORMATO_XLSX, FORMATO_XLS]);
     const customFileName = (data.fields?.nombreArchivo as any)?.value;
     const rawFileName = customFileName || data.filename;
 
     // Sanitización del nombre para la clave de S3
     const safeFileName = sanitizeFileName(rawFileName);
-    const s3Key = `documentos/${Date.now()}_${safeFileName}`;
+    const s3Key = `documentos/usuario-${Number(request.user?.sub)}/${randomUUID()}_${safeFileName}`;
 
     const uploadCommand = new PutObjectCommand({
       Bucket: BUCKET_NAME,
       Key: s3Key,
       Body: buffer,
-      ContentType: data.mimetype,
+      ContentType: mimeValidado,
       Metadata: {
         // Guardamos el nombre raw codificado en base64 para evitar Signature Errors en los Metadata headers de S3
         originalname: Buffer.from(rawFileName).toString('base64'),
@@ -111,6 +115,7 @@ export default async function documentosRoutes(fastify: FastifyInstance) {
     const rutaUrl = (request.params as any)['*'];
 
     if (!rutaUrl) throw new AppError(400, 'Ruta de archivo no proporcionada');
+    await autorizarDocumento(fastify.prisma, request, rutaUrl);
 
     try {
       const getCommand = new GetObjectCommand({
@@ -173,6 +178,7 @@ export default async function documentosRoutes(fastify: FastifyInstance) {
       if (claims.purpose !== 'document-preview' || claims.fileKey !== key) {
         throw new AppError(403, 'El token no autoriza este archivo.');
       }
+      await autorizarDocumento(fastify.prisma, request, key);
 
       try {
         await streamArchivo(fastify, key, reply);

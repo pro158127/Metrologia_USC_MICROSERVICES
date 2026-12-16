@@ -79,6 +79,21 @@ test('un certificado aprobado también bloquea completar un tipo de servicio que
   ), /certificado ya fue aprobado/);
 });
 
+test('permite completar metadatos vacíos después de aprobar, conservando identidad y datos existentes', async () => {
+  const tx = fakeTx(EstadoOT.Certificado_aprobado, true, true);
+  const anterior = { ...instrumentoBase, MARCA: null, MODELO: '  ', SERIE: null, CODIGO_INVENTARIO: null, RESOLUCION: null };
+  await assert.doesNotReject(() => validarIdentidadInstrumentosRecepcion(tx, 1, [anterior], [{
+    ...inputBase, marca: 'Marca nueva', modelo: 'M2', serie: 'S2', codigoInventario: 'INV-2', resolucion: '0.2',
+    estadoIBC: { entrada: { limpio: true }, salida: { entregado: true } },
+  }]));
+  await assert.rejects(() => validarIdentidadInstrumentosRecepcion(tx, 1, [anterior], [{
+    ...inputBase, estampilla: 'OTRA',
+  }]), /estampilla/);
+  await assert.rejects(() => validarIdentidadInstrumentosRecepcion(tx, 1, [instrumentoBase], [{
+    ...inputBase, marca: '',
+  }]), /certificado ya fue aprobado/);
+});
+
 test('al iniciar calibración bloquea identidad, estampilla e IBC de entrada hasta aprobar el certificado', async () => {
   const tx = fakeTx(EstadoOT.Certificado_en_revisión, true);
   await assert.rejects(() => validarIdentidadInstrumentosRecepcion(tx, 1, [instrumentoBase], []));

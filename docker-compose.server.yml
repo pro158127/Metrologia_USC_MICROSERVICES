@@ -8,20 +8,17 @@ x-backend-env: &backend-env
   DATABASE_URL_AWS: ""
   AUTH_SECRET: "${AUTH_SECRET:?Ejecute ./deploy-server.sh para generar la configuración}"
   INTERNAL_API_SECRET: "${INTERNAL_API_SECRET:?Ejecute ./deploy-server.sh para generar la configuración}"
-  DIRECTOR_DEFAULT_PASSWORD: "${DIRECTOR_DEFAULT_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
   CORS_ORIGINS: "${CORS_ORIGINS:?Ejecute ./deploy-server.sh para generar la configuración}"
   FRONTEND_URL: "${FRONTEND_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
   REDIS_URL: "redis://redis_cache:6379"
-  MINIO_ENDPOINT: "http://minio-storage:9000"
-  MINIO_PUBLIC_ENDPOINT: "${MINIO_PUBLIC_ENDPOINT:?Ejecute ./deploy-server.sh para generar la configuración}"
-  MINIO_PORT: 9000
-  MINIO_USE_SSL: "false"
-  MINIO_REGION: "us-east-1"
-  MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
-  MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
-  MINIO_BUCKET_NAME: "documentos-metrologia"
-  MINIO_BUCKET_BACKUP: "backups-metrologia"
-  MINIO_BUCKET_BACKUP_MINIO: "backups-minio-metrologia"
+  OBJECT_STORAGE_ENDPOINT: "http://seaweedfs:8333"
+  OBJECT_STORAGE_PUBLIC_ENDPOINT: "${OBJECT_STORAGE_PUBLIC_ENDPOINT:?Ejecute ./deploy-server.sh para generar la configuración}"
+  OBJECT_STORAGE_REGION: "us-east-1"
+  OBJECT_STORAGE_ACCESS_KEY: "${OBJECT_STORAGE_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+  OBJECT_STORAGE_SECRET_KEY: "${OBJECT_STORAGE_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+  OBJECT_STORAGE_BUCKET_NAME: "${OBJECT_STORAGE_BUCKET_NAME:-documentos-metrologia}"
+  OBJECT_STORAGE_BUCKET_BACKUP_DB: "${OBJECT_STORAGE_BUCKET_BACKUP_DB:-backups-postgres}"
+  OBJECT_STORAGE_BUCKET_BACKUP_FILES: "${OBJECT_STORAGE_BUCKET_BACKUP_FILES:-backups-archivos}"
 
 services:
   postgres_db:
@@ -53,38 +50,24 @@ services:
       retries: 10
     networks: [metrologia_net]
 
-  minio:
-    image: minio/minio:latest
+  seaweedfs:
+    image: ghcr.io/chrislusf/seaweedfs:4.57
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "/opt/seaweedfs/start.sh"]
     environment:
-      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Ejecute ./deploy-server.sh para generar la configuración}"
-      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
-    command: server /data --console-address ":9001"
+      OBJECT_STORAGE_ACCESS_KEY: "${OBJECT_STORAGE_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_SECRET_KEY: "${OBJECT_STORAGE_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_BACKUP_ACCESS_KEY: "${OBJECT_STORAGE_BACKUP_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_BACKUP_SECRET_KEY: "${OBJECT_STORAGE_BACKUP_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_BOOTSTRAP_ACCESS_KEY: "${OBJECT_STORAGE_BOOTSTRAP_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_BOOTSTRAP_SECRET_KEY: "${OBJECT_STORAGE_BOOTSTRAP_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_BUCKET_NAME: "${OBJECT_STORAGE_BUCKET_NAME:-documentos-metrologia}"
+      OBJECT_STORAGE_BUCKET_BACKUP_DB: "${OBJECT_STORAGE_BUCKET_BACKUP_DB:-backups-postgres}"
+      OBJECT_STORAGE_BUCKET_BACKUP_FILES: "${OBJECT_STORAGE_BUCKET_BACKUP_FILES:-backups-archivos}"
     volumes:
-      - minio_data:/data
-    networks:
-      metrologia_net:
-        aliases: [minio-storage]
-
-  minio_init:
-    image: minio/mc:latest
-    restart: "no"
-    entrypoint: ["/bin/sh", "-ec"]
-    command: >
-      until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done;
-      mc mb --ignore-existing local/documentos-metrologia;
-      mc mb --ignore-existing local/backups-metrologia;
-      mc mb --ignore-existing local/backups-minio-metrologia;
-      mc admin user add local "$$MINIO_ACCESS_KEY" "$$MINIO_SECRET_KEY" || true;
-      mc admin policy attach local readwrite --user "$$MINIO_ACCESS_KEY"
-    environment:
-      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Ejecute ./deploy-server.sh para generar la configuración}"
-      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
-      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
-      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
-    depends_on:
-      minio:
-        condition: service_started
+      - seaweedfs_data:/data
+      - ./infra/seaweedfs/start-server.sh:/opt/seaweedfs/start.sh:ro
+    expose: ["8333"]
     networks: [metrologia_net]
 
   bootstrap:
@@ -94,13 +77,17 @@ services:
       dockerfile: DockerFile.backend
     working_dir: /workspace/Backend
     restart: "no"
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      DIRECTOR_DEFAULT_PASSWORD: "${DIRECTOR_DEFAULT_PASSWORD:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_ACCESS_KEY: "${OBJECT_STORAGE_BOOTSTRAP_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_SECRET_KEY: "${OBJECT_STORAGE_BOOTSTRAP_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
     command: >
       sh -ec "cd /workspace &&
       pnpm install --frozen-lockfile &&
-      cd Backend && pnpm exec prisma generate &&
-      pnpm exec prisma db push &&
-      pnpm run db:seed"
+      cd Backend && ./node_modules/.bin/prisma generate &&
+      node scripts/ensure-object-storage-buckets.mjs &&
+      node scripts/bootstrap-database.mjs"
     volumes:
       - ./:/workspace
       - workspace_node_modules:/workspace/node_modules
@@ -111,8 +98,8 @@ services:
         condition: service_healthy
       redis_cache:
         condition: service_healthy
-      minio_init:
-        condition: service_completed_successfully
+      seaweedfs:
+        condition: service_started
     networks: [metrologia_net]
 
   backend:
@@ -125,7 +112,7 @@ services:
     expose: ["3001"]
     env_file: [".env.smtp"]
     environment: *backend-env
-    command: sh -ec "cd /workspace/Backend && pnpm exec prisma generate && pnpm dev"
+    command: sh -ec "cd /workspace/Backend && node --import tsx src/server.ts"
     volumes:
       - ./:/workspace:ro
       - workspace_node_modules:/workspace/node_modules
@@ -144,8 +131,6 @@ services:
         condition: service_healthy
       redis_cache:
         condition: service_healthy
-      minio_init:
-        condition: service_completed_successfully
     networks: [metrologia_net]
 
   worker_documentos:
@@ -203,7 +188,10 @@ services:
     stop_grace_period: 90s
     command: ["node", "--import", "tsx", "src/workers/cron.worker.ts"]
     env_file: [".env.smtp"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      OBJECT_STORAGE_ACCESS_KEY: "${OBJECT_STORAGE_BACKUP_ACCESS_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
+      OBJECT_STORAGE_SECRET_KEY: "${OBJECT_STORAGE_BACKUP_SECRET_KEY:?Ejecute ./deploy-server.sh para generar la configuración}"
     volumes:
       - ./:/workspace:ro
       - workspace_node_modules:/workspace/node_modules
@@ -222,7 +210,6 @@ services:
     working_dir: /workspace/Frontend
     restart: unless-stopped
     expose: ["3000"]
-    env_file: [".env.smtp"]
     environment:
       CI: "true"
       AUTH_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
@@ -232,21 +219,27 @@ services:
       BACKEND_INTERNAL_URL: "http://backend:3001"
       NEXT_PUBLIC_API_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
       NEXT_PUBLIC_SOCKET_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
-      NEXT_PUBLIC_MINIO_URL: "${AUTH_URL:?Ejecute ./deploy-server.sh para generar la configuración}"
-    command: sh -ec "cd /workspace/Frontend && pnpm dev -H 0.0.0.0"
+      NEXT_PUBLIC_OBJECT_STORAGE_URL: "${OBJECT_STORAGE_PUBLIC_ENDPOINT:?Ejecute ./deploy-server.sh para generar la configuración}"
+    command: >
+      sh -ec "cd /workspace/Frontend && node scripts/copy-pdf-worker.mjs &&
+      ./node_modules/.bin/next build --webpack && ./node_modules/.bin/next start -H 0.0.0.0"
     volumes:
       - ./:/workspace:ro
+      - ./Frontend:/workspace/Frontend:ro
+      # Next escribe el archivo de tipos al arrancar en desarrollo.
+      - ./Frontend/next-env.d.ts:/workspace/Frontend/next-env.d.ts
       - workspace_node_modules:/workspace/node_modules
       - backend_node_modules:/workspace/Backend/node_modules
       - frontend_node_modules:/workspace/Frontend/node_modules
       - frontend_next:/workspace/Frontend/.next
       - frontend_cache:/workspace/Frontend/.cache
+      - frontend_public_assets:/workspace/Frontend/public/generated
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/Login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 20
-      start_period: 120s
+      start_period: 600s
     depends_on:
       backend:
         condition: service_healthy
@@ -269,12 +262,13 @@ services:
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
+  seaweedfs_data:
   workspace_node_modules:
   backend_node_modules:
   frontend_node_modules:
   frontend_next:
   frontend_cache:
+  frontend_public_assets:
 
 networks:
   metrologia_net:

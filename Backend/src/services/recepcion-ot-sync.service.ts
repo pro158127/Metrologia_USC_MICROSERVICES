@@ -105,10 +105,19 @@ export async function sincronizarOTMaestraDesdeRecepcion(tx: Tx, idMaestra: numb
     });
     cambio = true;
   }
-  if (cambio && !esNueva) await tx.ordenes_trabajo.update({
-    where: { ID_ORDEN_TRABAJO: idMaestra },
-    data: await siguienteVersionOT(tx, maestra),
-  });
+  const requiereAnexo = unidades.length > 10 || Boolean(maestra.REQUIERE_ANEXO);
+  if (!esNueva && (cambio || requiereAnexo !== Boolean(maestra.REQUIERE_ANEXO))) {
+    await tx.ordenes_trabajo.update({
+      where: { ID_ORDEN_TRABAJO: idMaestra },
+      data: { ...await siguienteVersionOT(tx, maestra), REQUIERE_ANEXO: requiereAnexo },
+    });
+    cambio = true;
+  }
+  if (esNueva && requiereAnexo !== Boolean(maestra.REQUIERE_ANEXO)) {
+    await tx.ordenes_trabajo.update({
+      where: { ID_ORDEN_TRABAJO: idMaestra }, data: { REQUIERE_ANEXO: requiereAnexo },
+    });
+  }
   return cambio;
 }
 

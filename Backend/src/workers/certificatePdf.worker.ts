@@ -1,6 +1,6 @@
 // workers/certificatePdf.worker.ts
 // Proceso asíncrono que consume la cola de generación de certificados PDF.
-// Evita bloquear el Event Loop de la API (pdf-lib + IO de MinIO).
+// Evita bloquear el Event Loop de la API (pdf-lib + almacenamiento de objetos).
 import 'dotenv/config';
 import { Worker } from 'bullmq';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -12,7 +12,7 @@ import {
   CertificateReviewJobData,
 } from '../lib/queue/queue.js';
 import {
-  composeCertificateToMinio,
+  composeCertificateToObjectStorage,
   generarCertificadoFinal,
 } from '../services/certificatePdf.service.js';
 
@@ -40,7 +40,7 @@ export const certificatePdfWorker = new Worker<CertificatePdfJobData>(
       return resultado;
     }
 
-    return composeCertificateToMinio(data);
+    return composeCertificateToObjectStorage(data);
   },
   {
     connection: getRedisConnection(),

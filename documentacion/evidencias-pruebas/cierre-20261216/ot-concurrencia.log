@@ -1,0 +1,28 @@
+TAP version 13
+# [QA] estado de correo { id: 2, esperado: 'FALLIDO', actual: 'SIN_ENVIO' }
+# [QA] estado de correo { id: 2, esperado: 'FALLIDO', actual: 'PENDIENTE' }
+# [QA] estado de correo { id: 2, esperado: 'FALLIDO', actual: 'EN_PROCESO' }
+# [QA] estado de correo { id: 2, esperado: 'FALLIDO', actual: 'FALLIDO' }
+# [QA] estado de correo { id: 1, esperado: 'ENVIADO', actual: 'PENDIENTE' }
+# [QA] estado de correo { id: 1, esperado: 'ENVIADO', actual: 'EN_PROCESO' }
+# [QA] estado de correo { id: 1, esperado: 'ENVIADO', actual: 'ENVIADO' }
+# [QA] estado de correo { id: 5, esperado: 'RESULTADO_INCIERTO', actual: 'SIN_ENVIO' }
+# [QA] estado de correo { id: 5, esperado: 'RESULTADO_INCIERTO', actual: 'RESULTADO_INCIERTO' }
+# [QA] estado de correo { id: 5, esperado: 'ENVIADO', actual: 'PENDIENTE' }
+# [QA] estado de correo { id: 5, esperado: 'ENVIADO', actual: 'EN_PROCESO' }
+# [QA] estado de correo { id: 5, esperado: 'ENVIADO', actual: 'ENVIADO' }
+# Subtest: aviso de OT principal, recuperación y reenvío con Mailpit
+ok 1 - aviso de OT principal, recuperación y reenvío con Mailpit
+  ---
+  duration_ms: 63367.757766
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 64061.515341

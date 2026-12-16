@@ -369,6 +369,8 @@ model recepcion_equipo_detalles {
   ESTADO_IBC         Json?
   ESTAMPILLA         String? @unique
   OBSERVACIONES      String?
+  ESTADO_CALIBRACION String?
+  MOTIVO_NO_CALIBRABLE String?
   calibraciones      calibraciones?
   activacion      Boolean?
   ID_UNIDAD_FK       String?          @db.Uuid

@@ -6,7 +6,7 @@ import { Estados, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../lib/errors.js';
-import { assertPermission } from '../lib/permissions.js';
+import { assertAnyPermission, assertModuleAccess, assertPermission } from '../lib/permissions.js';
 import {
   actualizarCotizacionBodySchema,
   cambiarEstadoBodySchema,
@@ -29,7 +29,7 @@ import { generarOrdenesTrabajoAprobacion, reconciliarRecepcionesPendientes } fro
 import { ajustarIdsUnidades, crearIdsUnidades, obtenerIdsUnidadesEnCalibracion } from '../services/instrument-identity.service.js';
 import { calcularMontoTotalCotizacion, calcularValorDetalle, normalizarDinero } from '../services/cotizacion-money.service.js';
 import { verificarPlantillasOperativas } from '../services/plantillas-readiness.service.js';
-import { cotizacionListaParaSeguimiento } from '../services/seguimiento-cierre.service.js';
+import { cotizacionListaParaSeguimiento, pendientesSeguimiento } from '../services/seguimiento-cierre.service.js';
 import { firmarTokenAprobacion, verificarTokenAprobacion } from '../lib/approval-token.js';
 const transicionesValidas: Record<Estados, Estados[]> = {
   BORRADOR: [Estados.ENVIADA],
@@ -40,7 +40,8 @@ const transicionesValidas: Record<Estados, Estados[]> = {
   RECHAZADA: [],
   EN_SEGUIMIENTO: [],
 };
-import { correoValido, nuevoIdColaCorreo } from '../services/email-delivery.service.js';
+import { correoValido, nuevoIdColaCorreo, registrarCorreoPendiente } from '../services/email-delivery.service.js';
+import type { EmailJobData } from '../lib/queue/queue.js';
 import { registrarGeneracionPendiente } from '../services/generacion-pendiente.service.js';
 import { validarClienteActivoParaOperacion } from '../services/cliente-operacion.service.js';
 import { seleccionarExcelOTVigente, seleccionarPdfCotizacionVigente } from '../services/cotizacion-resend.service.js';
@@ -160,31 +161,79 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
     '/api/v1/cotizaciones/:id/envios-correo',
     { preHandler: [fastify.authenticate], schema: { params: idParamSchema } },
     async (request) => {
-      assertPermission(request, 'cotizaciones', 'consultar');
+      assertModuleAccess(request, 'cotizaciones');
       const idCotizacion = request.params.id;
       const cotizacion = await fastify.prisma.cotizaciones.findUnique({
         where: { ID_COTIZACION: idCotizacion },
-        select: { ID_COTIZACION: true },
+        select: { ID_COTIZACION: true, clientes: { select: { CORREO: true } } },
       });
       if (!cotizacion) throw new AppError(404, 'Cotización no encontrada');
 
       const envios = await fastify.prisma.correo_envios.findMany({
-        where: { ID_COTIZACION_FK: idCotizacion, MODULO: { in: ['cotizaciones', 'ordenes_trabajo'] } },
+        where: { ID_COTIZACION_FK: idCotizacion, MODULO: { in: ['cotizaciones', 'ordenes_trabajo', 'entrega_y_envio'] } },
         orderBy: { CREATED_AT: 'desc' },
       });
+      const idsOrden = [...new Set(envios.filter((e) => e.MODULO === 'ordenes_trabajo' ||
+        (e.MODULO === 'entrega_y_envio' && e.TIPO === 'envia_certifiados' && (e.CONTEXTO as { origen?: string } | null)?.origen === 'ordenes_trabajo'))
+        .map((e) => e.ID_REGISTRO))];
+      const incluirOtsCotizacion = envios.some((e) => e.MODULO === 'entrega_y_envio' && e.TIPO === 'envia_certifiados' &&
+        (e.CONTEXTO as { origen?: string } | null)?.origen === 'cotizaciones');
+      const ordenes = await fastify.prisma.ordenes_trabajo.findMany({
+        where: { OR: [
+          ...(idsOrden.length ? [{ ID_ORDEN_TRABAJO: { in: idsOrden } }] : []),
+          ...(incluirOtsCotizacion ? [{ ID_COTIZACION_FK: idCotizacion, VIGENTE: true }] : []),
+        ] },
+        orderBy: { ID_ORDEN_TRABAJO: 'asc' },
+        select: { ID_ORDEN_TRABAJO: true, ID_OT_PADRE_FK: true, CORREO_CERTIFICADO: true, CORREO_FACTURA: true, clientes: { select: { CORREO: true } } },
+      });
+      const ordenPorId = new Map(ordenes.map((orden) => [orden.ID_ORDEN_TRABAJO, orden]));
+      const idsFactura = [...new Set(envios.filter((e) => e.MODULO === 'entrega_y_envio' && e.TIPO === 'envia_factura')
+        .map((e) => e.ID_REGISTRO))];
+      const facturas = idsFactura.length ? await fastify.prisma.facturas.findMany({
+        where: { ID_FACTURA: { in: idsFactura } },
+        select: { ID_FACTURA: true, ordenes_trabajo: { select: {
+          CORREO_CERTIFICADO: true, CORREO_FACTURA: true, clientes: { select: { CORREO: true } },
+        } } },
+      }) : [];
+      const ordenPorFactura = new Map(facturas.map((factura) => [factura.ID_FACTURA, factura.ordenes_trabajo]));
+      const ultimoPorTipo = new Map<string, number>();
+      for (const envio of envios) {
+        const clave = `${envio.MODULO}:${envio.TIPO}:${envio.ID_REGISTRO}`;
+        if (!ultimoPorTipo.has(clave)) ultimoPorTipo.set(clave, envio.ID_ENVIO_CORREO);
+      }
       return {
         ok: true as const,
-        data: envios.map((envio) => ({
-          id: envio.ID_ENVIO_CORREO,
-          tipo: envio.TIPO,
-          destinatario: envio.DESTINATARIO,
-          asunto: envio.ASUNTO,
-          estado: envio.ESTADO,
-          ultimoError: envio.ULTIMO_ERROR,
-          intentos: envio.INTENTOS,
-          creadoAt: envio.CREATED_AT,
-          enviadoAt: envio.ENVIADO_AT,
-        })),
+        data: envios.map((envio) => {
+          const contexto = envio.CONTEXTO as { origen?: string } | null;
+          const orden = envio.MODULO === 'entrega_y_envio' && envio.TIPO === 'envia_factura'
+            ? ordenPorFactura.get(envio.ID_REGISTRO)
+            : ordenPorId.get(envio.ID_REGISTRO);
+          const destinoActual = envio.MODULO === 'cotizaciones'
+            ? cotizacion.clientes?.CORREO ?? null
+            : envio.MODULO === 'ordenes_trabajo'
+              ? orden?.clientes?.CORREO ?? null
+              : envio.TIPO === 'envia_factura'
+                ? orden?.CORREO_FACTURA ?? orden?.clientes?.CORREO ?? null
+                : contexto?.origen === 'cotizaciones'
+                  ? (ordenes.find((item) => item.ID_OT_PADRE_FK !== null) ?? ordenes[0])?.CORREO_CERTIFICADO ?? cotizacion.clientes?.CORREO ?? null
+                  : orden?.CORREO_CERTIFICADO ?? orden?.clientes?.CORREO ?? null;
+          const ultimo = ultimoPorTipo.get(`${envio.MODULO}:${envio.TIPO}:${envio.ID_REGISTRO}`) === envio.ID_ENVIO_CORREO;
+          return {
+            id: envio.ID_ENVIO_CORREO,
+            tipo: envio.TIPO,
+            modulo: envio.MODULO,
+            destinatario: envio.DESTINATARIO,
+            destinatarioActual: destinoActual,
+            puedeReenviarDestinatario: ultimo && envio.ESTADO === 'ENVIADO' && Boolean(destinoActual?.trim()) &&
+              destinoActual?.trim().toLowerCase() !== envio.DESTINATARIO.trim().toLowerCase(),
+            asunto: envio.ASUNTO,
+            estado: envio.ESTADO,
+            ultimoError: envio.ULTIMO_ERROR,
+            intentos: envio.INTENTOS,
+            creadoAt: envio.CREATED_AT,
+            enviadoAt: envio.ENVIADO_AT,
+          };
+        }),
       };
     }
   );
@@ -289,12 +338,12 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
           const orden = await tx.ordenes_trabajo.findUnique({
             where: { ID_ORDEN_TRABAJO: envio.ID_REGISTRO },
             select: {
-              ID_ORDEN_TRABAJO: true, CODIGO_OT: true, VIGENTE: true, no_cotizacion: true,
+              ID_ORDEN_TRABAJO: true, ID_OT_PADRE_FK: true, CODIGO_OT: true, VIGENTE: true, no_cotizacion: true,
               clientes: { select: { CORREO: true, NOMBRE_CONTACTO: true, RAZON_SOCIAL: true } },
               cotizaciones: { select: { CODIGO_COTIZACION: true } },
             },
           });
-          if (!orden || !orden.VIGENTE) {
+          if (!orden || !orden.VIGENTE || orden.ID_OT_PADRE_FK != null) {
             throw new AppError(409, 'Esta versión de la OT ya no está vigente. Reintente desde el último aviso de Orden OT.');
           }
           destinatario = orden.clientes?.CORREO ?? destinatario;
@@ -365,6 +414,179 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
         });
         return { ok: true as const, data: { idEnvio, idJob, destinatario } };
       });
+    }
+  );
+
+  app.post(
+    '/api/v1/cotizaciones/:id/envios-correo/:idEnvio/reenviar-destinatario',
+    {
+      preHandler: [fastify.authenticate],
+      schema: {
+        params: z.object({ id: z.coerce.number(), idEnvio: z.coerce.number() }),
+        body: z.object({}),
+      },
+    },
+    async (request) => {
+      const idCotizacion = request.params.id;
+      const idEnvio = request.params.idEnvio;
+      const idUsuario = Number(request.user?.sub ?? 0) || null;
+      return fastify.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "ID_COTIZACION" FROM cotizaciones WHERE "ID_COTIZACION" = ${idCotizacion} FOR UPDATE`;
+        const envio = await tx.correo_envios.findFirst({
+          where: { ID_ENVIO_CORREO: idEnvio, ID_COTIZACION_FK: idCotizacion },
+        });
+        if (!envio) throw new AppError(404, 'El envío no pertenece a esta cotización.');
+        if (envio.ESTADO !== 'ENVIADO') throw new AppError(409, 'Solo puede reenviar un correo que el servidor aceptó. Los fallidos se recuperan con «Reintentar envío».');
+
+        if (envio.MODULO === 'cotizaciones') assertPermission(request, 'cotizaciones', 'enviar_al_cliente');
+        else if (envio.MODULO === 'ordenes_trabajo') assertPermission(request, 'ordenes_de_trabajo', 'crear_editar');
+        else if (envio.MODULO === 'entrega_y_envio') assertAnyPermission(request, [['entrega_y_envio', 'enviar_certificados_lotes']]);
+        else throw new AppError(409, 'Este módulo no admite reenvíos por cambio de destinatario.');
+        const ultimo = await tx.correo_envios.findFirst({
+          where: { ID_COTIZACION_FK: idCotizacion, MODULO: envio.MODULO, TIPO: envio.TIPO, ID_REGISTRO: envio.ID_REGISTRO },
+          orderBy: { ID_ENVIO_CORREO: 'desc' }, select: { ID_ENVIO_CORREO: true },
+        });
+        if (ultimo?.ID_ENVIO_CORREO !== idEnvio) throw new AppError(409, 'Hay un intento posterior. Revisa el último registro de envío antes de reenviar.');
+        const activo = await tx.correo_envios.findFirst({
+          where: { ID_COTIZACION_FK: idCotizacion, MODULO: envio.MODULO, TIPO: envio.TIPO,
+            ID_REGISTRO: envio.ID_REGISTRO, ESTADO: { in: ['PENDIENTE', 'EN_PROCESO', 'RESULTADO_INCIERTO'] } },
+          select: { ID_ENVIO_CORREO: true, ESTADO: true },
+        });
+        if (activo) throw new AppError(409, `Hay un envío ${activo.ESTADO.toLowerCase().replaceAll('_', ' ')}. Resuelve ese intento antes de crear otro.`);
+
+        const cotizacion = await tx.cotizaciones.findUnique({
+          where: { ID_COTIZACION: idCotizacion },
+          select: { ID_COTIZACION: true, CODIGO_COTIZACION: true, ID_CLIENTE_FK: true, ESTADO: true,
+            CREATED_AT: true, UPDATED_AT: true, MONTO_TOTAL: true,
+            clientes: { select: { CORREO: true, NOMBRE_CONTACTO: true, RAZON_SOCIAL: true } } },
+        });
+        if (!cotizacion) throw new AppError(404, 'Cotización no encontrada.');
+        let destinatario = '';
+        let enlaces = Array.isArray(envio.MINIO_LINKS)
+          ? envio.MINIO_LINKS.filter((value): value is string => typeof value === 'string' && value.length > 0) : [];
+        const contexto = { ...((envio.CONTEXTO ?? {}) as Record<string, unknown>) };
+        const tipo = envio.TEMPLATE_TYPE as EmailJobData['template_type'];
+        const origen = typeof contexto.origen === 'string' ? contexto.origen : envio.MODULO;
+
+        if (envio.MODULO === 'cotizaciones') {
+          if (!['crear_cotizacion', 'actualizar_cotizacion'].includes(tipo)) {
+            throw new AppError(409, 'Este tipo de correo no admite reenvío documental desde Cotizaciones.');
+          }
+          destinatario = cotizacion.clientes?.CORREO?.trim() ?? '';
+          const documentos = await tx.documentos.findMany({
+            where: { ID_COTIZACION_FK: idCotizacion, MIME_TYPE: 'application/pdf' },
+            select: { RUTA_URL: true, CREATED_AT: true, version_documentos: {
+              select: { RUTA_URL: true, CREATED_AT: true, VERSION: true },
+              orderBy: [{ VERSION: 'desc' }, { ID_VERSION: 'desc' }],
+            } },
+          });
+          const pdfActual = seleccionarPdfCotizacionVigente(
+            cotizacion.CODIGO_COTIZACION, cotizacion.UPDATED_AT ?? cotizacion.CREATED_AT, documentos,
+          );
+          if (!pdfActual || enlaces.length !== 1 || enlaces[0] !== pdfActual) {
+            throw new AppError(409, 'El PDF vigente cambió o no coincide con el correo original. Emite una versión nueva desde Cotizaciones.');
+          }
+          if (tipo === 'crear_cotizacion') {
+            if (cotizacion.ESTADO !== Estados.ENVIADA) throw new AppError(409, 'La propuesta ya no está vigente para reenvío.');
+            const fecha = fechaVencimientoCotizacion(await inicioVigenciaCotizacion(tx, cotizacion), await diasVigenciaCotizacion(tx));
+            const segundos = Math.ceil((fecha.getTime() - Date.now()) / 1000);
+            if (segundos <= 0 || typeof contexto.linkAprobacion !== 'string' || contexto.numeroCotizacion !== cotizacion.CODIGO_COTIZACION) {
+              throw new AppError(409, 'La cotización o el enlace de aprobación ya vencieron.');
+            }
+            const link = new URL(contexto.linkAprobacion);
+            link.searchParams.set('token', firmarTokenAprobacion(idCotizacion, segundos, cotizacion.CODIGO_COTIZACION));
+            contexto.linkAprobacion = link.toString();
+            contexto.fechaVencimiento = fecha.toLocaleDateString('es-CO', { timeZone: 'America/Bogota' });
+          }
+          Object.assign(contexto, {
+            emailDestino: destinatario,
+            nombreCliente: cotizacion.clientes?.NOMBRE_CONTACTO || cotizacion.clientes?.RAZON_SOCIAL || 'Cliente',
+            numeroCotizacion: cotizacion.CODIGO_COTIZACION,
+          });
+        } else if (envio.MODULO === 'ordenes_trabajo' && ['crear_ot', 'actualizacion_ordenes'].includes(tipo)) {
+          const orden = await tx.ordenes_trabajo.findUnique({ where: { ID_ORDEN_TRABAJO: envio.ID_REGISTRO },
+            select: { ID_ORDEN_TRABAJO: true, ID_OT_PADRE_FK: true, CODIGO_OT: true, VIGENTE: true, no_cotizacion: true,
+              clientes: { select: { CORREO: true, NOMBRE_CONTACTO: true, RAZON_SOCIAL: true } },
+              cotizaciones: { select: { CODIGO_COTIZACION: true } } } });
+          if (!orden?.VIGENTE || orden.ID_OT_PADRE_FK != null) throw new AppError(409, 'Solo se puede reenviar la OT principal vigente.');
+          destinatario = orden.clientes?.CORREO?.trim() ?? '';
+          const documentos = await tx.documentos.findMany({
+            where: { ID_ORDEN_TRABAJO_FK: orden.ID_ORDEN_TRABAJO, MIME_TYPE: 'application/pdf' },
+            select: { version_documentos: {
+              select: { RUTA_URL: true, CREATED_AT: true, VERSION: true, content_json: true },
+              orderBy: [{ VERSION: 'desc' }, { ID_VERSION: 'desc' }],
+            } },
+          });
+          const excelActual = seleccionarExcelOTVigente(orden.CODIGO_OT, documentos);
+          if (!excelActual || enlaces.length !== 1 || enlaces[0] !== excelActual) {
+            throw new AppError(409, 'El archivo vigente de la OT cambió o no coincide con el correo original.');
+          }
+          Object.assign(contexto, {
+            emailDestino: destinatario,
+            nombreCliente: orden.clientes?.NOMBRE_CONTACTO || orden.clientes?.RAZON_SOCIAL || 'Cliente',
+            numeroOT: orden.CODIGO_OT,
+            numeroCotizacion: orden.cotizaciones?.CODIGO_COTIZACION ?? orden.no_cotizacion ?? '',
+          });
+        } else if (envio.MODULO === 'entrega_y_envio' && tipo === 'envia_certifiados') {
+          let ordenesActuales: Array<{ ID_OT_PADRE_FK: number | null; CORREO_CERTIFICADO: string | null; clientes: { CORREO: string } | null }> = [];
+          if (origen === 'ordenes_trabajo') {
+            const orden = await tx.ordenes_trabajo.findUnique({ where: { ID_ORDEN_TRABAJO: envio.ID_REGISTRO },
+              select: { ID_OT_PADRE_FK: true, CORREO_CERTIFICADO: true, clientes: { select: { CORREO: true } } } });
+            if (orden) ordenesActuales = [orden];
+          } else if (origen === 'cotizaciones') {
+            ordenesActuales = await tx.ordenes_trabajo.findMany({ where: { ID_COTIZACION_FK: idCotizacion, VIGENTE: true },
+              orderBy: { ID_ORDEN_TRABAJO: 'asc' }, select: { ID_OT_PADRE_FK: true, CORREO_CERTIFICADO: true, clientes: { select: { CORREO: true } } } });
+          }
+          const ordenDestino = (origen === 'cotizaciones'
+            ? ordenesActuales.find((item) => item.ID_OT_PADRE_FK !== null)
+            : ordenesActuales[0]) ?? ordenesActuales[0];
+          destinatario = ordenDestino?.CORREO_CERTIFICADO?.trim() || ordenDestino?.clientes?.CORREO || cotizacion.clientes?.CORREO || '';
+          if (!enlaces.length) throw new AppError(409, 'El paquete de certificados original no tiene adjuntos registrados.');
+          const documentos = await tx.documentos.findMany({ where: { RUTA_URL: { in: enlaces } }, select: { RUTA_URL: true } });
+          if (new Set(documentos.map((documento) => documento.RUTA_URL)).size !== new Set(enlaces).size) {
+            throw new AppError(409, 'Falta un archivo del paquete original; no se reenviará un paquete incompleto.');
+          }
+        } else if (envio.MODULO === 'entrega_y_envio' && tipo === 'envia_factura') {
+          const factura = await tx.facturas.findUnique({ where: { ID_FACTURA: envio.ID_REGISTRO },
+            select: { ID_DOCUMENTO_FK: true, ordenes_trabajo: { select: {
+              CORREO_FACTURA: true, clientes: { select: { CORREO: true } },
+            } } } });
+          destinatario = factura?.ordenes_trabajo?.CORREO_FACTURA?.trim() || factura?.ordenes_trabajo?.clientes?.CORREO || cotizacion.clientes?.CORREO || '';
+          if (!factura?.ID_DOCUMENTO_FK || enlaces.length !== 1) throw new AppError(409, 'La factura original ya no tiene su PDF adjunto.');
+          const documento = await tx.documentos.findUnique({ where: { ID_DOCUMENTO: factura.ID_DOCUMENTO_FK }, select: { RUTA_URL: true } });
+          if (!documento || documento.RUTA_URL !== enlaces[0]) throw new AppError(409, 'El PDF de factura cambió. Consulta la factura vigente antes de reenviar.');
+        } else {
+          throw new AppError(409, 'Este correo no admite reenvío por corrección del destinatario desde este módulo.');
+        }
+
+        if (!correoValido.safeParse(destinatario).success) throw new AppError(409, 'Corrige el correo en el módulo de origen antes de reenviar.');
+        if (destinatario.trim().toLowerCase() === envio.DESTINATARIO.trim().toLowerCase()) {
+          throw new AppError(409, 'El correo guardado no cambió. No se creará otro envío duplicado.');
+        }
+
+        const correo: EmailJobData = {
+          to: destinatario,
+          subject: `Reenvío: ${envio.ASUNTO.replace(/^Reenvío:\s*/i, '')}`,
+          template_type: tipo,
+          context_data: { ...contexto, emailDestino: destinatario, reenvioPorCambioDestinatario: true,
+            reenvioDeEnvioId: idEnvio, origen },
+          minio_links: enlaces,
+          id_registro: envio.ID_REGISTRO,
+          id_cotizacion: idCotizacion,
+          notificar_usuario_id: idUsuario,
+          modulo_origen: envio.MODULO,
+          tabla_origen: origen,
+          tipo_entry: 'prod',
+        };
+        const nuevo = await registrarCorreoPendiente(tx, correo);
+        await registrarBitacora(tx, {
+          action: 'REENVIO_CORREO_DESTINATARIO_CORREGIDO', tableName: 'correo_envios',
+          recordId: nuevo.ID_ENVIO_CORREO, userId: idUsuario, ip: request.ip,
+          details: { idCotizacion, idEnvioAnterior: idEnvio, destinatarioAnterior: envio.DESTINATARIO,
+            destinatarioNuevo: destinatario, modulo: envio.MODULO, tipo: envio.TIPO, documentoConservado: true },
+        });
+        return { ok: true as const, data: { idEnvio: nuevo.ID_ENVIO_CORREO, destinatario } };
+      }, { timeout: 30_000 });
     }
   );
 
@@ -513,6 +735,7 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertModuleAccess(request, 'cotizaciones');
       const cotizacion = await fastify.prisma.cotizaciones.findUnique({
         where: { ID_COTIZACION: request.params.id },
         include: {
@@ -1341,9 +1564,11 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
           );
         }
 
-        if (nuevoEstado === Estados.EN_SEGUIMIENTO && actual.ESTADO === Estados.APROBADA &&
-            !(await cotizacionListaParaSeguimiento(tx, idCotizacion))) {
-          throw new AppError(409, 'La cotización solo pasa a seguimiento cuando todas las OT están pagadas, los certificados enviados y las recepciones entregadas.');
+        if (nuevoEstado === Estados.EN_SEGUIMIENTO && actual.ESTADO === Estados.APROBADA) {
+          const pendientes = await pendientesSeguimiento(tx, idCotizacion);
+          if (pendientes.length) {
+            throw new AppError(409, `No se pudo pasar a seguimiento. ${pendientes.join(' ')}`);
+          }
         }
 
         if (nuevoEstado === Estados.ENVIADA) {
@@ -1739,7 +1964,8 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
     }
   );
 
-  app.get('/api/v1/cotizaciones/en-seguimiento', { preHandler: [fastify.authenticate] }, async () => {
+  app.get('/api/v1/cotizaciones/en-seguimiento', { preHandler: [fastify.authenticate] }, async (request) => {
+    assertModuleAccess(request, 'cotizaciones');
     const cotizaciones = await fastify.prisma.cotizaciones.findMany({
       where: { ESTADO: Estados.EN_SEGUIMIENTO },
       orderBy: [{ UPDATED_AT: 'desc' }, { ID_COTIZACION: 'desc' }],
@@ -1748,7 +1974,8 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
     return { ok: true as const, data: cotizaciones.map((c) => cotizacionRawToDtoSchema.parse(c)) };
   });
 
-  app.get('/api/v1/cotizaciones/metricas-dashboard', { preHandler: [fastify.authenticate] }, async () => {
+  app.get('/api/v1/cotizaciones/metricas-dashboard', { preHandler: [fastify.authenticate] }, async (request) => {
+    assertModuleAccess(request, 'cotizaciones');
     const cotizaciones = await fastify.prisma.cotizaciones.findMany({
       select: {
         ESTADO: true,
@@ -1777,6 +2004,7 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertModuleAccess(request, 'cotizaciones');
       const page = request.query.page ?? 1;
       const limit = request.query.limit ?? 10;
       const skip = (page - 1) * limit;
@@ -1853,6 +2081,7 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
     '/api/v1/cotizaciones/:id/trazabilidad-comercial',
     { preHandler: [fastify.authenticate], schema: { params: idParamSchema } },
     async (request) => {
+      assertModuleAccess(request, 'cotizaciones');
       const cotizacion = await fastify.prisma.cotizaciones.findUnique({
         where: { ID_COTIZACION: request.params.id }, select: { ID_COTIZACION: true },
       });
@@ -1883,6 +2112,7 @@ export default async function cotizacionesRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertModuleAccess(request, 'cotizaciones');
       const idCotizacion = request.params.id;
 
       const cotizacion = await fastify.prisma.cotizaciones.findUnique({

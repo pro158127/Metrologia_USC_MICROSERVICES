@@ -473,6 +473,8 @@ model RecepcionEquipoDetalle {
   estadoIBC        Json?           @map("ESTADO_IBC")
   estampilla       String?         @map("ESTAMPILLA")
   observaciones    String?         @map("OBSERVACIONES")
+  estadoCalibracion String?        @map("ESTADO_CALIBRACION")
+  motivoNoCalibrable String?       @map("MOTIVO_NO_CALIBRABLE")
   idUnidad         String?         @map("ID_UNIDAD_FK") @db.Uuid
   calibracion      Calibracion?
   recepcion        RecepcionEquipo @relation(fields: [idRecepcion], references: [idRecepcion], onDelete: Cascade)

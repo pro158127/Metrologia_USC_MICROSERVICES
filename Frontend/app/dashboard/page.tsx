@@ -15,8 +15,8 @@ import { ModuleKey,Sidebar } from "./components/sidebar";
 // pesados (xlsx, @univerjs, pdfjs, recharts, etc.) en el primer render del
 // dashboard tras el login. Cada módulo solo se compila cuando se navega a él.
 const Administracion = dynamic(() => import("./module/Administracion").then((m) => m.Administracion), { ssr: false });
-const ClientMainRenderer = dynamic(() => import("./module/gestion_clientes/page"), { ssr: false });
-const ClienteDetailPage = dynamic(() => import("./module/gestion_clientes/perfil/[id]/page"), { ssr: false });
+const ClientMainRenderer = dynamic(() => import("./module/gestion_clientes/ClientesModulo"), { ssr: false });
+const ClienteDetailPage = dynamic(() => import("./module/gestion_clientes/perfil/ClienteDetailPage"), { ssr: false });
 const Cotizaciones = dynamic(() => import("./module/cotizacion"), { ssr: false });
 const SeguimientoComercial = dynamic(() => import("./module/seguimiento"), { ssr: false });
 const Dashboard = dynamic(() => import("./dashboard"), { ssr: false });
@@ -129,7 +129,7 @@ const ModuloActivo = ({
 // 3. COMPONENTE PADRE (MainRenderer)
 
 
-export const MainRenderer = () => {
+const MainRenderer = () => {
 
   const { hasModule } = usePermissions();
 

@@ -80,6 +80,8 @@ export const recepcionDetalleDtoSchema = z.object({
   estadoIBC: z.unknown().nullable(),
   estampilla: z.string().nullable(),
   observaciones: z.string().nullable(),
+  estadoCalibracion: z.string().nullable(),
+  motivoNoCalibrable: z.string().nullable(),
   calibracionIniciada: z.boolean().default(false),
   certificadoAprobado: z.boolean().default(false),
 });
@@ -397,6 +399,8 @@ export const recepcionDetalleRawToDtoSchema = z
     ESTADO_IBC: z.unknown().nullish(),
     ESTAMPILLA: z.string().nullish(),
     OBSERVACIONES: z.string().nullish(),
+    ESTADO_CALIBRACION: z.string().nullish(),
+    MOTIVO_NO_CALIBRABLE: z.string().nullish(),
     calibraciones: z.unknown().nullish(),
   })
   .transform((raw): RecepcionDetalleDto => ({
@@ -416,6 +420,8 @@ export const recepcionDetalleRawToDtoSchema = z
     estadoIBC: raw.ESTADO_IBC ?? null,
     estampilla: raw.ESTAMPILLA ?? null,
     observaciones: raw.OBSERVACIONES ?? null,
+    estadoCalibracion: raw.ESTADO_CALIBRACION ?? null,
+    motivoNoCalibrable: raw.MOTIVO_NO_CALIBRABLE ?? null,
     calibracionIniciada: raw.calibraciones != null,
     certificadoAprobado: (raw.calibraciones as { certificados?: { ESTADO_REVISION?: string | null } | null } | null)?.certificados?.ESTADO_REVISION === 'APROBADO',
   }));
@@ -802,6 +808,16 @@ export const instrumentoRecepcionInputSchema = z.object({
   estampilla: z.string().nullish(),
   observaciones: z.string().nullish(),
   estadoIBC: z.unknown().optional(),
+}).superRefine((instrumento, ctx) => {
+  const estado = instrumento.estadoIBC as { entrada?: Record<string, unknown> } | null | undefined;
+  const tieneHallazgoIBC = ['E', 'T', 'D', 'A'].some((clave) => estado?.entrada?.[clave] === false);
+  if (tieneHallazgoIBC && !instrumento.observaciones?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['observaciones'],
+      message: 'Describe el hallazgo del IBC cuando una condición de entrada queda en rojo.',
+    });
+  }
 });
 export type InstrumentoRecepcionInput = z.infer<typeof instrumentoRecepcionInputSchema>;
 
@@ -836,7 +852,7 @@ export const recepcionInstrumentoParamsSchema = z.object({
 });
 
 export const softDeleteInstrumentoBodySchema = z.object({
-  descripcion: z.string().optional(),
+  descripcion: z.string().trim().min(5, 'Indica por qué el instrumento no se puede calibrar.'),
   observaciones: z.string().nullish(),
   aprobo: z.string().optional(),
 });
@@ -868,6 +884,7 @@ export const respuestaHistorialRecepcionSchema = z.object({
 
 export const respuestaSoftDeleteSchema = z.object({
   grupoDesactivado: z.boolean().optional(),
+  cotizacionRechazada: z.boolean().optional(),
   ok: z.literal(true),
   message: z.string(),
 });

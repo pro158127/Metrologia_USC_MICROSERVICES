@@ -1,0 +1,9 @@
+# Complemento opcional para HTTPS. Los certificados se provisionan fuera de Git.
+services:
+  nginx:
+    ports:
+      - "443:443"
+    volumes:
+      - ./infra/nginx/nginx-tls.conf:/etc/nginx/nginx.conf:ro
+      - ${TLS_CERT_PATH:?Define TLS_CERT_PATH en .env.server}:/etc/nginx/tls/cert.pem:ro
+      - ${TLS_KEY_PATH:?Define TLS_KEY_PATH en .env.server}:/etc/nginx/tls/key.pem:ro

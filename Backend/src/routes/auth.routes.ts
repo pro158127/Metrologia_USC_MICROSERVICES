@@ -11,26 +11,8 @@ import {
 } from '../services/recovery.service.js';
 import { registrarCorreoPendiente } from '../services/email-delivery.service.js';
 import { protegerContenidoCorreo } from '../services/contenido-correo.service.js';
+import { permisosDeSesion } from '../lib/permisos-sesion.js';
 
-function permisosDeSesion(nombreRol: string, permisosRaw: unknown): unknown {
-  if (nombreRol !== 'Director Técnico') return permisosRaw;
-  let permisos: unknown = permisosRaw;
-  if (typeof permisos === 'string') {
-    try { permisos = JSON.parse(permisos); } catch { return permisosRaw; }
-  }
-  if (!permisos || typeof permisos !== 'object' || Array.isArray(permisos)) return permisosRaw;
-  const raiz = permisos as { permisos?: Record<string, unknown> };
-  const modulos = raiz.permisos ?? {};
-  const cotizaciones = modulos.cotizaciones && typeof modulos.cotizaciones === 'object'
-    ? modulos.cotizaciones as Record<string, unknown> : {};
-  return {
-    ...raiz,
-    permisos: {
-      ...modulos,
-      cotizaciones: { ...cotizaciones, consultar: true },
-    },
-  };
-}
 import {
   loginBodySchema,
   recuperarContrasenaBodySchema,

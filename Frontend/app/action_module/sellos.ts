@@ -318,7 +318,7 @@ export async function obtenerArchivoSelloSeguro(key: string): Promise<{ success:
       },
     });
 
-    // Codificamos la llave respetando los slashes de las carpetas de MinIO
+    // Codificamos la key respetando los slashes de las carpetas del almacenamiento
     const safeKey = key.split('/').map(encodeURIComponent).join('/');
 
     const res = await fetch(`${BASE_URL}/api/v1/sellos/ver/${safeKey}`, {

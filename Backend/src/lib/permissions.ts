@@ -30,3 +30,12 @@ export function assertAnyPermission(
     throw new AppError(403, 'Sin permisos para realizar esta acción.');
   }
 }
+
+/** Permite consultar un módulo a quienes tienen alguna acción habilitada en él. */
+export function assertModuleAccess(request: FastifyRequest, modulo: string): void {
+  const permisos = request.user?.user?.permissions?.permisos as
+    Record<string, Record<string, boolean> | undefined> | undefined;
+  if (!Object.values(permisos?.[modulo] ?? {}).some((valor) => valor === true)) {
+    throw new AppError(403, `Sin permiso para consultar ${modulo}.`);
+  }
+}

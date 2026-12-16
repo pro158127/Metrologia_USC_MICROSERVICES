@@ -18,6 +18,7 @@ export interface init_bitacora {
   accion: string;
   modulo: string;
   ip: string;
+  detalle: string;
 }
 
 export interface ToastProps {
@@ -50,8 +51,9 @@ export interface tab_bitacora {
   recarga: () => Promise<void>;
   cargarMas?: () => Promise<void>;
   cargandoMas?: boolean;
+  cargandoInicial?: boolean;
+  errorCarga?: string;
   hayMas?: boolean;
-  token: string | null;
 }
 
 export interface TabUsuariosProps {

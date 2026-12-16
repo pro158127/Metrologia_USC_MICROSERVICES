@@ -9,6 +9,7 @@ import { generarExcelBodySchema,respuestaGeneracionEncoladaSchema,GenerarExcelBo
 
 import { registrarGeneracionPendiente } from '../services/generacion-pendiente.service.js';
 import { AppError } from '../lib/errors.js';
+import { assertPermission } from '../lib/permissions.js';
 
 export default async function plantillasGeneracionRoutes(fastify: FastifyInstance) {
   fastify.setValidatorCompiler(validatorCompiler);
@@ -33,6 +34,23 @@ export default async function plantillasGeneracionRoutes(fastify: FastifyInstanc
       let { tipo, id_registro,action } = body;
       const { codigo_actual, tipo_entry } = body;
       const p = fastify.prisma;
+      if (action) throw new AppError(403, 'Solicita el envío desde el flujo del módulo correspondiente.');
+      if (tipo_entry === 'test') {
+        assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
+      } else if (tipo === 1) {
+        assertPermission(request, 'cotizaciones', 'crear_editar');
+      } else if (tipo === 2) {
+        assertPermission(request, 'ordenes_de_trabajo', 'crear_editar');
+      } else if (tipo === 3) {
+        assertPermission(request, 'recepcion_de_equipos', 'generar_acta');
+      } else {
+        throw new AppError(400, 'Tipo de documento no válido.');
+      }
+
+      // Este aviso solo se crea al consolidar una edición autorizada o al recuperarla.
+      if (action === 'ot_update_instrumentos') {
+        throw new AppError(403, 'Solicita el aviso desde la edición o el historial de Órdenes OT.');
+      }
       
       if (tipo_entry === 'prod' && !id_registro) {
         const msg = 'El registro es obligatorio para generar un documento.';
@@ -85,7 +103,7 @@ export default async function plantillasGeneracionRoutes(fastify: FastifyInstanc
       /// incializar la tarea 
       try {
         const quote_base = await p.$transaction((tx) => registrarGeneracionPendiente(tx, 'generar_excel', {
-          tipo, id_registro, tipo_entry, codigo_actual, action,
+          tipo, id_registro, tipo_entry, codigo_actual,
           force_regenerate: body.force_regenerate,
           id_usuario: Number(request.user?.sub ?? 0) || undefined,
           id_cotizacion: tipo === 1 ? id_registro : undefined,

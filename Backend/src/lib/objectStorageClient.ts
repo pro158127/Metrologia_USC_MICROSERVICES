@@ -8,8 +8,8 @@ import { Readable } from 'stream';
 import { s3Client, s3ClientPublic, BUCKET_NAME, streamToBuffer } from './s3Client.js';
 
 /**
- * Capa de acceso a MinIO (S3-compatible) con wrappers limpios de streams,
- * buffers y URLs firmadas temporales para previsualización.
+ * Capa de acceso al almacenamiento de objetos compatible con S3 con wrappers limpios de streams,
+ * buffers y URLs firmadas temporales para previsualización de archivos.
  */
 
 export interface UploadMetadata {
@@ -40,7 +40,7 @@ export async function getObjectWithMetadata(key: string) {
   });
   const response = await s3Client.send(command);
   if (!response.Body) {
-    throw new Error(`Archivo vacío en MinIO para: ${key}`);
+    throw new Error(`Archivo vacío en almacenamiento de objetos para: ${key}`);
   }
   return { buffer: await streamToBuffer(response.Body as Readable), contentType: response.ContentType };
 }
@@ -64,7 +64,7 @@ export async function getObjectStream(key: string): Promise<Readable> {
   });
   const response = await s3Client.send(command);
   if (!response.Body) {
-    throw new Error(`Archivo vacío en MinIO para: ${key}`);
+    throw new Error(`Archivo vacío en almacenamiento de objetos para: ${key}`);
   }
   return response.Body as Readable;
 }

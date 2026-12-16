@@ -1,6 +1,7 @@
 'use server';
 
 import { auth } from '@/app/Login/types/auth';
+import { headers } from 'next/headers';
 import { BASE_URL,FastifyHttpError,fastifyRequest } from '@/app/lib/api/fastifyClient';
 import { generarTokenBackend } from '@/app/lib/auth-token';
 import type {
@@ -116,7 +117,7 @@ export interface PlantillasCompletasResponse {
 
 /**
  * Consulta todas las plantillas registradas, incluyendo la totalidad
- * de sus versiones y el documento físico enlazado en MinIO a cada versión.
+ * de sus versiones y el documento físico enlazado al almacenamiento de objetos.
  */
 export async function getTodasLasPlantillasCompletas(): Promise<PlantillasCompletasResponse> {
   try {
@@ -206,7 +207,7 @@ export async function saveMappingConfig(params: SaveMappingParams): Promise<{ su
 }
 
 // ============================================================================
-// ACTUALIZAR FORMATO: NUEVA VERSIÓN (upload .xlsx → MinIO + nueva versión)
+// ACTUALIZAR FORMATO: NUEVA VERSIÓN (upload .xlsx → almacenamiento de objetos + nueva versión)
 // ============================================================================
 
 export interface NuevaVersionParams {
@@ -271,10 +272,13 @@ export async function consolidarTarifas(
 ): Promise<ConsolidarTarifasResponse> {
   try {
     const session = await auth();
+    const requestHeaders = await headers();
+    const forwardedIp = requestHeaders.get('x-real-ip') ?? requestHeaders.get('x-forwarded-for')?.split(',')[0];
+    const clientIp = forwardedIp?.trim().replace(/^::ffff:/, '') || '127.0.0.1';
     return await fastifyRequest<ConsolidarTarifasResponse>(
       session,
       `/api/v1/plantillas/version/${versionId}/consolidar`,
-      { method: 'POST', body: { mapeoConfig } }
+      { method: 'POST', body: { mapeoConfig }, tokenClaims: { clientIp } }
     );
   } catch (error) {
     console.error('[SERVER ACTION ERROR - consolidarTarifas]:', error);

@@ -2,7 +2,7 @@
 // Servicio desacoplado de generación, superposición y compilación de certificados.
 // Recibe archivos como buffers (Uint8Array) y una configuración DTO, y devuelve
 // el PDF compilado como bytes. Delega la composición de capas en
-// `pdf-stamper.service.ts`. No depende de Fastify, Prisma ni de S3/MinIO.
+// `pdf-stamper.service.ts`. No depende de Fastify, Prisma ni del proveedor S3-compatible.
 import { AppError } from '../lib/errors.js';
 import { composeCertificate } from './pdf-stamper.service.js';
 

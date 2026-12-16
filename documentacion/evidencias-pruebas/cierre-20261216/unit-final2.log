@@ -1,0 +1,538 @@
+TAP version 13
+# Subtest: la consulta y exportación de bitácora exigen el permiso de administración
+ok 1 - la consulta y exportación de bitácora exigen el permiso de administración
+  ---
+  duration_ms: 1067.100951
+  type: 'test'
+  ...
+# Subtest: un JWT anterior no conserva permisos retirados del rol
+ok 2 - un JWT anterior no conserva permisos retirados del rol
+  ---
+  duration_ms: 1840.966542
+  type: 'test'
+  ...
+# Subtest: el resumen visible de auditoría conserva el motivo y no devuelve campos secretos crudos
+ok 3 - el resumen visible de auditoría conserva el motivo y no devuelve campos secretos crudos
+  ---
+  duration_ms: 15.036325
+  type: 'test'
+  ...
+# Subtest: el resumen visible de auditoría identifica el técnico previo y el nuevo
+ok 4 - el resumen visible de auditoría identifica el técnico previo y el nuevo
+  ---
+  duration_ms: 0.454603
+  type: 'test'
+  ...
+# Subtest: permite iniciar una operación con cliente activo
+ok 5 - permite iniciar una operación con cliente activo
+  ---
+  duration_ms: 4.006026
+  type: 'test'
+  ...
+# Subtest: bloquea el inicio de operaciones para clientes inactivos o inexistentes
+ok 6 - bloquea el inicio de operaciones para clientes inactivos o inexistentes
+  ---
+  duration_ms: 1.778589
+  type: 'test'
+  ...
+# Subtest: rechaza un inicio de operación sin cliente asociado
+ok 7 - rechaza un inicio de operación sin cliente asociado
+  ---
+  duration_ms: 2.514511
+  type: 'test'
+  ...
+# Subtest: la actualización de una OT tiene un correo con su Excel vigente
+ok 8 - la actualización de una OT tiene un correo con su Excel vigente
+  ---
+  duration_ms: 13.550216
+  type: 'test'
+  ...
+# Subtest: una generación ya completada no crea otro correo
+ok 9 - una generación ya completada no crea otro correo
+  ---
+  duration_ms: 39.163623
+  type: 'test'
+  ...
+# Subtest: el contenido secreto se cifra, se recupera y rechaza una clave distinta
+ok 10 - el contenido secreto se cifra, se recupera y rechaza una clave distinta
+  ---
+  duration_ms: 6.323507
+  type: 'test'
+  ...
+# Subtest: aviso de OT principal, recuperación y reenvío con Mailpit
+ok 11 - aviso de OT principal, recuperación y reenvío con Mailpit # SKIP
+  ---
+  duration_ms: 1.363632
+  type: 'test'
+  ...
+# Subtest: la actualización aprobada guarda la cotización y solo pide correo para la OT principal
+ok 12 - la actualización aprobada guarda la cotización y solo pide correo para la OT principal
+  ---
+  duration_ms: 299.953917
+  type: 'test'
+  ...
+# Subtest: una cotización homogénea usa su única orden y un grupo sin maestra no elige una hija arbitraria
+ok 13 - una cotización homogénea usa su única orden y un grupo sin maestra no elige una hija arbitraria
+  ---
+  duration_ms: 0.460963
+  type: 'test'
+  ...
+# Subtest: calcula descuento sobre servicios más viáticos y redondea a centavos
+ok 14 - calcula descuento sobre servicios más viáticos y redondea a centavos
+  ---
+  duration_ms: 7.425613
+  type: 'test'
+  ...
+# Subtest: acepta descuento cero y descuento total
+ok 15 - acepta descuento cero y descuento total
+  ---
+  duration_ms: 2.707082
+  type: 'test'
+  ...
+# Subtest: normaliza centavos antes del cálculo
+ok 16 - normaliza centavos antes del cálculo
+  ---
+  duration_ms: 0.379573
+  type: 'test'
+  ...
+# Subtest: multiplica cantidades sin arrastre de precisión binaria
+ok 17 - multiplica cantidades sin arrastre de precisión binaria
+  ---
+  duration_ms: 0.473272
+  type: 'test'
+  ...
+# Subtest: agrupa instrumentos repetidos y completa la línea con su tarifa exacta
+ok 18 - agrupa instrumentos repetidos y completa la línea con su tarifa exacta
+  ---
+  duration_ms: 7.934614
+  type: 'test'
+  ...
+# Subtest: al quitar una unidad actualiza la línea y conserva la identidad de las unidades restantes
+ok 19 - al quitar una unidad actualiza la línea y conserva la identidad de las unidades restantes
+  ---
+  duration_ms: 1.318341
+  type: 'test'
+  ...
+# Subtest: mantiene líneas separadas cuando el mismo instrumento tiene tipos de servicio distintos
+ok 20 - mantiene líneas separadas cuando el mismo instrumento tiene tipos de servicio distintos
+  ---
+  duration_ms: 2.650113
+  type: 'test'
+  ...
+# Subtest: rechaza tarifa inexistente o ambigua antes de reemplazar las líneas vigentes
+ok 21 - rechaza tarifa inexistente o ambigua antes de reemplazar las líneas vigentes
+  ---
+  duration_ms: 2.029226
+  type: 'test'
+  ...
+# Subtest: retirar un grupo conserva su línea en cero y respeta el precio del sitio restante
+ok 22 - retirar un grupo conserva su línea en cero y respeta el precio del sitio restante
+  ---
+  duration_ms: 1.032164
+  type: 'test'
+  ...
+# Subtest: agrupa el servicio inferido y el explícito sin sobrescribir cantidad ni cobrar dos veces una unidad
+ok 23 - agrupa el servicio inferido y el explícito sin sobrescribir cantidad ni cobrar dos veces una unidad
+  ---
+  duration_ms: 1.965633
+  type: 'test'
+  ...
+# Subtest: al retirar un equipo se reconstruye la línea desde la recepción y se reparan duplicados anteriores
+ok 24 - al retirar un equipo se reconstruye la línea desde la recepción y se reparan duplicados anteriores
+  ---
+  duration_ms: 1.242202
+  type: 'test'
+  ...
+# Subtest: agregar y retirar una unidad conserva el precio pactado y las líneas de los demás sitios
+ok 25 - agregar y retirar una unidad conserva el precio pactado y las líneas de los demás sitios
+  ---
+  duration_ms: 1.436087
+  type: 'test'
+  ...
+# Subtest: un alta sin servicio explícito devuelve el servicio de la tarifa resuelta
+ok 26 - un alta sin servicio explícito devuelve el servicio de la tarifa resuelta
+  ---
+  duration_ms: 1.221801
+  type: 'test'
+  ...
+# Subtest: retirar una unidad no reconstruye los equipos con discrepancias de sitio ni los vuelve a cobrar
+ok 27 - retirar una unidad no reconstruye los equipos con discrepancias de sitio ni los vuelve a cobrar
+  ---
+  duration_ms: 1.562734
+  type: 'test'
+  ...
+# Subtest: agregar solo el equipo nuevo conserva las líneas anteriores aunque pertenezcan a otro sitio
+ok 28 - agregar solo el equipo nuevo conserva las líneas anteriores aunque pertenezcan a otro sitio
+  ---
+  duration_ms: 0.854874
+  type: 'test'
+  ...
+# Subtest: agregar una unidad equivalente mantiene la cantidad y el precio previamente pactados
+ok 29 - agregar una unidad equivalente mantiene la cantidad y el precio previamente pactados
+  ---
+  duration_ms: 0.813131
+  type: 'test'
+  ...
+# Subtest: la recepción usa la tarifa acreditada seleccionada aunque el instrumento tenga otras tarifas
+ok 30 - la recepción usa la tarifa acreditada seleccionada aunque el instrumento tenga otras tarifas
+  ---
+  duration_ms: 0.71429
+  type: 'test'
+  ...
+# Subtest: la recepción conserva el precio ya pactado al elegir la misma tarifa acreditada
+ok 31 - la recepción conserva el precio ya pactado al elegir la misma tarifa acreditada
+  ---
+  duration_ms: 0.641203
+  type: 'test'
+  ...
+# Subtest: dashboard lee todo desde la misma transacción repeatable read y no consulta bandeja sin permiso
+ok 32 - dashboard lee todo desde la misma transacción repeatable read y no consulta bandeja sin permiso
+  ---
+  duration_ms: 767.925155
+  type: 'test'
+  ...
+# Subtest: los documentos y Excel históricos de OT respetan permisos en PostgreSQL
+ok 33 - los documentos y Excel históricos de OT respetan permisos en PostgreSQL # SKIP
+  ---
+  duration_ms: 3.473447
+  type: 'test'
+  ...
+# Subtest: cada documento y versión exige permiso de su módulo
+ok 34 - cada documento y versión exige permiso de su módulo
+  ---
+  duration_ms: 4.102936
+  type: 'test'
+  ...
+# Subtest: certificados distinguen técnico asignado, revisor y documento final
+ok 35 - certificados distinguen técnico asignado, revisor y documento final
+  ---
+  duration_ms: 2.891541
+  type: 'test'
+  ...
+# Subtest: cargas y pruebas de plantilla quedan restringidas al solicitante
+ok 36 - cargas y pruebas de plantilla quedan restringidas al solicitante
+  ---
+  duration_ms: 1.641662
+  type: 'test'
+  ...
+# Subtest: el aviso de rechazo por instrumento no calibrable puede enviarse sin adjuntos
+ok 37 - el aviso de rechazo por instrumento no calibrable puede enviarse sin adjuntos
+  ---
+  duration_ms: 1.39166
+  type: 'test'
+  ...
+# Subtest: los correos documentales de cotización y OT siguen exigiendo su archivo
+ok 38 - los correos documentales de cotización y OT siguen exigiendo su archivo
+  ---
+  duration_ms: 0.249167
+  type: 'test'
+  ...
+# Subtest: el paquete de certificados incluye certificado, comprobante y factura, sin duplicados ni rutas vacías
+ok 39 - el paquete de certificados incluye certificado, comprobante y factura, sin duplicados ni rutas vacías
+  ---
+  duration_ms: 1.116084
+  type: 'test'
+  ...
+# Subtest: cambiar el código cotizado y la OT de pago conserva la factura original
+ok 40 - cambiar el código cotizado y la OT de pago conserva la factura original
+  ---
+  duration_ms: 3.635341
+  type: 'test'
+  ...
+# Subtest: formatos USC disponibles: lectura de los tres Excel modificados
+ok 41 - formatos USC disponibles: lectura de los tres Excel modificados
+  ---
+  duration_ms: 1236.820192
+  type: 'test'
+  ...
+# Subtest: sello USC y logo real en certificados y factura de prueba
+ok 42 - sello USC y logo real en certificados y factura de prueba
+  ---
+  duration_ms: 709.400222
+  type: 'test'
+  ...
+# Subtest: solo cotizaciones aprobadas admiten una importación OT vinculada
+ok 43 - solo cotizaciones aprobadas admiten una importación OT vinculada
+  ---
+  duration_ms: 2.237221
+  type: 'test'
+  ...
+# Subtest: reconoce el nombre de Excel con espacios no separables, saltos y caracteres invisibles
+ok 44 - reconoce el nombre de Excel con espacios no separables, saltos y caracteres invisibles
+  ---
+  duration_ms: 3.049263
+  type: 'test'
+  ...
+# Subtest: prioriza el nombre exacto y devuelve todas las coincidencias si el espacio omitido genera ambigüedad
+ok 45 - prioriza el nombre exacto y devuelve todas las coincidencias si el espacio omitido genera ambigüedad
+  ---
+  duration_ms: 0.769716
+  type: 'test'
+  ...
+# Subtest: resuelve la etiqueta de manómetro que trae la familia antes del nombre de catálogo
+ok 46 - resuelve la etiqueta de manómetro que trae la familia antes del nombre de catálogo
+  ---
+  duration_ms: 0.364581
+  type: 'test'
+  ...
+# Subtest: el perfil enlaza solo los códigos vigentes y deja los documentos anteriores en trazabilidad
+ok 47 - el perfil enlaza solo los códigos vigentes y deja los documentos anteriores en trazabilidad
+  ---
+  duration_ms: 356.341562
+  type: 'test'
+  ...
+# Subtest: el reporte cuenta grupos internos operativos y calcula la conversión con cotizaciones emitidas
+ok 48 - el reporte cuenta grupos internos operativos y calcula la conversión con cotizaciones emitidas
+  ---
+  duration_ms: 30.965422
+  type: 'test'
+  ...
+# Subtest: las métricas del dashboard abarcan todas las cotizaciones y conservan la fecha de aprobación
+ok 49 - las métricas del dashboard abarcan todas las cotizaciones y conservan la fecha de aprobación
+  ---
+  duration_ms: 13.643043
+  type: 'test'
+  ...
+# Subtest: Seguimiento Comercial carga todas las cotizaciones cerradas con el origen registrado
+ok 50 - Seguimiento Comercial carga todas las cotizaciones cerradas con el origen registrado
+  ---
+  duration_ms: 26.365842
+  type: 'test'
+  ...
+# Subtest: consolidar OT conserva las unidades y versiona la recepción si cambia un campo compartido
+ok 51 - consolidar OT conserva las unidades y versiona la recepción si cambia un campo compartido
+  ---
+  duration_ms: 419.334331
+  type: 'test'
+  ...
+# Subtest: convierte detalles de instrumentos una vez y añade su estado de calibración/certificado
+ok 52 - convierte detalles de instrumentos una vez y añade su estado de calibración/certificado
+  ---
+  duration_ms: 73.64144
+  type: 'test'
+  ...
+# Subtest: una unidad con estampilla, IBC resuelto y hallazgo documentado permite asignar aunque falte nombre de quien recibe
+ok 53 - una unidad con estampilla, IBC resuelto y hallazgo documentado permite asignar aunque falte nombre de quien recibe
+  ---
+  duration_ms: 9.78805
+  type: 'test'
+  ...
+# Subtest: la OT espera la calibración de todos los instrumentos activos antes de pasar a revisión
+ok 54 - la OT espera la calibración de todos los instrumentos activos antes de pasar a revisión
+  ---
+  duration_ms: 3.943824
+  type: 'test'
+  ...
+# Subtest: una OT aprobada antes del envío vuelve a revisión cuando se incorpora un equipo sin certificado
+ok 55 - una OT aprobada antes del envío vuelve a revisión cuando se incorpora un equipo sin certificado
+  ---
+  duration_ms: 0.926067
+  type: 'test'
+  ...
+# Subtest: una unidad marcada no calibrable queda fuera del cierre técnico y conserva la otra en el flujo
+ok 56 - una unidad marcada no calibrable queda fuera del cierre técnico y conserva la otra en el flujo
+  ---
+  duration_ms: 2.025662
+  type: 'test'
+  ...
+# Subtest: permite editar instrumentos que aún no tienen una calibración iniciada
+ok 57 - permite editar instrumentos que aún no tienen una calibración iniciada
+  ---
+  duration_ms: 2.85672
+  type: 'test'
+  ...
+# Subtest: bloquea los datos de un instrumento con certificado aprobado y permite completar su salida
+ok 58 - bloquea los datos de un instrumento con certificado aprobado y permite completar su salida
+  ---
+  duration_ms: 2.080318
+  type: 'test'
+  ...
+# Subtest: un certificado aprobado también bloquea completar un tipo de servicio que estaba vacío
+ok 59 - un certificado aprobado también bloquea completar un tipo de servicio que estaba vacío
+  ---
+  duration_ms: 0.626686
+  type: 'test'
+  ...
+# Subtest: permite completar metadatos vacíos después de aprobar, conservando identidad y datos existentes
+ok 60 - permite completar metadatos vacíos después de aprobar, conservando identidad y datos existentes
+  ---
+  duration_ms: 1.192829
+  type: 'test'
+  ...
+# Subtest: al iniciar calibración bloquea identidad, estampilla e IBC de entrada hasta aprobar el certificado
+ok 61 - al iniciar calibración bloquea identidad, estampilla e IBC de entrada hasta aprobar el certificado
+  ---
+  duration_ms: 1.585539
+  type: 'test'
+  ...
+# Subtest: la composición coloca el contenido técnico sobre el área reservada y replica la plantilla
+ok 62 - la composición coloca el contenido técnico sobre el área reservada y replica la plantilla
+  ---
+  duration_ms: 155.574733
+  type: 'test'
+  ...
+# Subtest: flujos pendientes con PostgreSQL, SeaweedFS y Mailpit aislados
+ok 63 - flujos pendientes con PostgreSQL, SeaweedFS y Mailpit aislados # SKIP
+  ---
+  duration_ms: 1.706922
+  type: 'test'
+  ...
+# Subtest: permisos reales por rol, sesión revocada y bitácora
+ok 64 - permisos reales por rol, sesión revocada y bitácora # SKIP
+  ---
+  duration_ms: 2.463579
+  type: 'test'
+  ...
+# Subtest: completa la recepción tras aprobar el certificado y explica el bloqueo de seguimiento
+ok 65 - completa la recepción tras aprobar el certificado y explica el bloqueo de seguimiento # SKIP
+  ---
+  duration_ms: 1.859324
+  type: 'test'
+  ...
+# Subtest: la selección del solicitante resuelve su cliente activo por ID
+ok 66 - la selección del solicitante resuelve su cliente activo por ID
+  ---
+  duration_ms: 4.256458
+  type: 'test'
+  ...
+# Subtest: la coincidencia por texto rechaza homónimos antes de crear una cotización
+ok 67 - la coincidencia por texto rechaza homónimos antes de crear una cotización
+  ---
+  duration_ms: 1.177264
+  type: 'test'
+  ...
+# Subtest: editar una hija mantiene intactas las unidades de las otras hijas
+ok 68 - editar una hija mantiene intactas las unidades de las otras hijas
+  ---
+  duration_ms: 3.468932
+  type: 'test'
+  ...
+# Subtest: si queda un solo grupo, la hija conserva el consecutivo y deja de depender de la maestra
+ok 69 - si queda un solo grupo, la hija conserva el consecutivo y deja de depender de la maestra
+  ---
+  duration_ms: 0.569837
+  type: 'test'
+  ...
+# Subtest: al consolidar, una fila nueva requiere un nombre de instrumento válido
+ok 70 - al consolidar, una fila nueva requiere un nombre de instrumento válido
+  ---
+  duration_ms: 9.933266
+  type: 'test'
+  ...
+# Subtest: Laboratorio e Interno USC tienen una OT y una recepción con su propia unidad
+ok 71 - Laboratorio e Interno USC tienen una OT y una recepción con su propia unidad
+  ---
+  duration_ms: 0.907691
+  type: 'test'
+  ...
+# Subtest: rechaza una OT sin equipos o una recepción marcada con el sitio equivocado
+ok 72 - rechaza una OT sin equipos o una recepción marcada con el sitio equivocado
+  ---
+  duration_ms: 1.124875
+  type: 'test'
+  ...
+# Subtest: la cola se recupera después de reiniciar Redis en QA
+ok 73 - la cola se recupera después de reiniciar Redis en QA # SKIP
+  ---
+  duration_ms: 1.671788
+  type: 'test'
+  ...
+# Subtest: el respaldo parcial falla y conserva las copias anteriores hasta que un reintento tenga éxito
+ok 74 - el respaldo parcial falla y conserva las copias anteriores hasta que un reintento tenga éxito
+  ---
+  duration_ms: 4.506145
+  type: 'test'
+  ...
+# Subtest: el fallo de retención se informa a la cola después de guardar ambas copias
+ok 75 - el fallo de retención se informa a la cola después de guardar ambas copias
+  ---
+  duration_ms: 0.643378
+  type: 'test'
+  ...
+# Subtest: respaldo programado y restauración de PostgreSQL y archivos
+ok 76 - respaldo programado y restauración de PostgreSQL y archivos # SKIP
+  ---
+  duration_ms: 1.48116
+  type: 'test'
+  ...
+# Subtest: explica por OT qué impide el seguimiento e ignora la orden maestra
+ok 77 - explica por OT qué impide el seguimiento e ignora la orden maestra
+  ---
+  duration_ms: 2.664343
+  type: 'test'
+  ...
+# Subtest: el cierre se registra una vez si se completa primero certificados
+ok 78 - el cierre se registra una vez si se completa primero certificados
+  ---
+  duration_ms: 1.094151
+  type: 'test'
+  ...
+# Subtest: el cierre se registra una vez si se completa primero recepción
+ok 79 - el cierre se registra una vez si se completa primero recepción
+  ---
+  duration_ms: 0.590899
+  type: 'test'
+  ...
+# Subtest: documentos de envío distingue el cierre y rechaza el envío de un PDF sin sello vigente
+ok 80 - documentos de envío distingue el cierre y rechaza el envío de un PDF sin sello vigente
+  ---
+  duration_ms: 251.485883
+  type: 'test'
+  ...
+# Subtest: contenido real de PDF, imágenes y XLSX y rechazo de archivos inválidos
+ok 81 - contenido real de PDF, imágenes y XLSX y rechazo de archivos inválidos
+  ---
+  duration_ms: 344.512702
+  type: 'test'
+  ...
+# Subtest: formularios rechazan contenido falso, tipos y límite multipart antes de almacenar
+ok 82 - formularios rechazan contenido falso, tipos y límite multipart antes de almacenar
+  ---
+  duration_ms: 519.218049
+  type: 'test'
+  ...
+# Subtest: una revisión conserva el consecutivo, incluso después de 9999 altas
+ok 83 - una revisión conserva el consecutivo, incluso después de 9999 altas
+  ---
+  duration_ms: 3.543583
+  type: 'test'
+  ...
+# Subtest: una alta reserva el bloqueo anual antes de leer el máximo numérico
+ok 84 - una alta reserva el bloqueo anual antes de leer el máximo numérico
+  ---
+  duration_ms: 69.253473
+  type: 'test'
+  ...
+# Subtest: la vigencia usa el último envío y los días parametrizados
+ok 85 - la vigencia usa el último envío y los días parametrizados
+  ---
+  duration_ms: 2.366483
+  type: 'test'
+  ...
+# Subtest: la solicitud pendiente fija código, estado y plantilla en la transacción
+ok 86 - la solicitud pendiente fija código, estado y plantilla en la transacción
+  ---
+  duration_ms: 1522.162316
+  type: 'test'
+  ...
+# Subtest: preserva un XLSX estándar con imagen de plantilla
+ok 87 - preserva un XLSX estándar con imagen de plantilla
+  ---
+  duration_ms: 338.509922
+  type: 'test'
+  ...
+# Subtest: recupera XLSX con dibujos sin prefijo de namespace (OpenPyXL) preservando celdas
+ok 88 - recupera XLSX con dibujos sin prefijo de namespace (OpenPyXL) preservando celdas
+  ---
+  duration_ms: 135.316225
+  type: 'test'
+  ...
+1..88
+# tests 88
+# suites 0
+# pass 81
+# fail 0
+# cancelled 0
+# skipped 7
+# todo 0
+# duration_ms 37102.515379

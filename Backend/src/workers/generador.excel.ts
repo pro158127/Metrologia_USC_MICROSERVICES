@@ -257,7 +257,7 @@ export async function generarExcelPlantilla(job: Job<GeneracionExcelJob>) {
 
   const comaand = new GetObjectCommand({ Bucket: BUCKET_NAME, Key: s3TemplateKey });
   const s3Response = await s3Client.send(comaand);
-  if (!s3Response.Body) throw new Error(`Archivo vacío en MinIO para la versión ${tipo}`);
+  if (!s3Response.Body) throw new Error(`Archivo vacío en almacenamiento de objetos para la versión ${tipo}`);
 
   const buffer = await streamToBuffer(s3Response.Body as Readable);
   const workbook = new exceljs.Workbook();

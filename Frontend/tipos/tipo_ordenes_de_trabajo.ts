@@ -292,13 +292,14 @@ export interface OrderFormRCM05Props {
     value: EditableOrderFields[K]
   ) => void;
   instrumentDrafts: Instrument[];
+  instrumentosOriginales: Instrument[];
   updateInstrumentDraft: <K extends keyof Instrument>(
     id: string,
     field: K,
     value: Instrument[K]
   ) => void;
   technicians: Tecnico[];
-  saveOrderEdits: () => void;
+  saveOrderEdits: (notificarCliente?: boolean) => void;
   tarifas: TarifaOptionBase[];
 }
 

@@ -26,6 +26,8 @@ import { sincronizarOTMaestraDesdeRecepcion } from '../services/recepcion-ot-syn
 import { randomUUID } from 'node:crypto';
 import { buscarNombresImportados, cotizacionAdmiteImportacionVinculada, normalizarNombreImportado as normalizar } from '../services/importacion-cotizacion.service.js';
 import { validarClienteActivoParaOperacion } from '../services/cliente-operacion.service.js';
+import { registrarBitacora } from '../services/bitacora.service.js';
+import { leerLibroParaImportarOT } from '../lib/xlsx-import-reader.js';
 
 const prisma = new PrismaClient();
 
@@ -36,6 +38,7 @@ interface ImportarOTEPayload {
   idUsuario: number;
   id_job: string;
   tipoFlujo?: 'estandar' | 'inverso';
+  clientIp?: string;
 }
 
 type ExtractedScalar = string | number | boolean | Date | null;
@@ -810,12 +813,12 @@ export async function importarOrdenTrabajoExcel(payload: ImportarOTEPayload) {
       new GetObjectCommand({ Bucket: BUCKET_NAME, Key: s3KeyTemp }),
     );
 
-    if (!s3Response.Body) throw new Error('Archivo vacío en MinIO');
+    if (!s3Response.Body) throw new Error('Archivo vacío en almacenamiento de objetos');
 
     await pipeline(s3Response.Body as any, fs.createWriteStream(rutaArchivoLocal));
 
-    const workbook = new exceljs.Workbook();
-    await workbook.xlsx.readFile(rutaArchivoLocal);
+    const archivoExcel = await fs.promises.readFile(rutaArchivoLocal);
+    const workbook = await leerLibroParaImportarOT(archivoExcel);
 
     // ================================================================
     // 1. EXTRAER EL EXCEL SEGÚN EL mappingConfig REAL
@@ -1490,6 +1493,23 @@ export async function importarOrdenTrabajoExcel(payload: ImportarOTEPayload) {
         }
         const publicacion = { idOtFinal, codigoOTFinal, tablasImportadas: datosExtraidos.tablas.length, advertencias };
         await tx.quote.update({ where: { id: id_job }, data: { data: { publicacion } } });
+        await registrarBitacora(tx, {
+          action: 'IMPORT_OT',
+          tableName: 'ordenes_trabajo',
+          recordId: idOtFinal,
+          userId: idUsuario,
+          ip: payload.clientIp,
+          details: {
+            importJobId: id_job,
+            quoteId: idCotizacionFinal,
+            orderCode: codigoOTFinal,
+            orderIds: resultado.ots.map((orden) => orden.id),
+            receptionIds: resultado.recepciones.map((recepcion) => recepcion.id),
+            instruments: datosExtraidos.tablas.length,
+            reimport: esReimportacion,
+            warnings: advertencias.length,
+          },
+        });
       }
     });
 

@@ -1,6 +1,6 @@
 // workers/reportes.worker.ts
 // Proceso asíncrono que genera los archivos de exportación de reportes
-// (PDF / Excel) y los sube a MinIO.
+// (PDF / Excel) y los sube al almacenamiento de objetos.
 import 'dotenv/config';
 import { Worker } from 'bullmq';
 import { PrismaClient } from '@prisma/client';
@@ -17,7 +17,7 @@ import {
   generarAuditoriaFacturaPdf,
   generarAuditoriaFacturaExcel,
 } from '../services/reportes.service.js';
-import { deleteObject, getObjectBuffer, uploadBuffer } from '../lib/minioClient.js';
+import { deleteObject, getObjectBuffer, uploadBuffer } from '../lib/objectStorageClient.js';
 import type { DatosReporte, ReporteAuditoriaFactura } from '../services/reportes.service.js';
 
 const prisma = new PrismaClient();
@@ -134,7 +134,7 @@ export const reportesWorker = new Worker<ReportesJobData>(
         bytes: buffer.byteLength,
       });
 
-      etapa = 'subir_minio';
+      etapa = 'subir_archivo';
       const key = `reportes/reporte_${Date.now()}.${ext}`;
       const subidaStartedAt = Date.now();
       await uploadBuffer(key, buffer, mime, { originalName: `reporte.${ext}` });

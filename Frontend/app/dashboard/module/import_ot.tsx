@@ -439,7 +439,7 @@ import { PlantillasIncompletasBanner } from "@/app/dashboard/components/Plantill
 
         const uploadRes = await subirArchivoDocumento(file, file.name);
         if (!uploadRes.ok || !uploadRes.rutaUrl) {
-          throw new Error(uploadRes.error || "Fallo al subir a MinIO.");
+          throw new Error(uploadRes.error || "Fallo al subir al almacenamiento de archivos.");
         }
         s3KeyTemp = uploadRes.rutaUrl;
 

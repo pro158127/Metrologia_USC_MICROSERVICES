@@ -18,7 +18,7 @@ import { cerrarWorkersAlDetener } from '../lib/queue/worker-shutdown.js';
 const prisma = new PrismaClient();
 
 async function processTarifasJob(job: Job<TarifasJobData>) {
-  const { versionId, rutaUrl, mapeoConfig } = job.data;
+  const { versionId, rutaUrl, mapeoConfig, clientIp } = job.data;
 
   // 1. VALIDACIÓN Y BLOQUEO ATÓMICO
   const version = await prisma.version_plantillas.findUnique({
@@ -60,14 +60,14 @@ async function processTarifasJob(job: Job<TarifasJobData>) {
     const s3Response = await s3Client.send(getCommand);
     
     if (!s3Response.Body) {
-      throw new Error(`Archivo vacío o no encontrado en MinIO para: ${rutaUrl}`);
+      throw new Error(`Archivo vacío o no encontrado en almacenamiento de objetos: ${rutaUrl}`);
     }
 
     const writeStream = fs.createWriteStream(rutaArchivoLocal);
     await pipeline(s3Response.Body as any, writeStream);
 
     // 3. PROCESAMIENTO E INSERCIÓN
-    const res=await procesarPlantillaJob(versionId, rutaArchivoLocal, mapeoConfig);
+    const res=await procesarPlantillaJob(versionId, rutaArchivoLocal, mapeoConfig, clientIp);
     return (res || "Procesamiento completado sin errores, pero sin cambios detectados.");
   }
   
@@ -188,7 +188,13 @@ generador_excel.on('failed', async (job, err) => {
     if (estado !== 'failed') return;
     const resultado = await prisma.quote.updateMany({
       where: { id: id_job, status: { not: 'COMPLETED' } },
-      data: { status: 'FAILED', data: { error: err.message } },
+      data: { status: 'FAILED', data: {
+        solicitante: 'id_usuario' in job.data ? job.data.id_usuario ?? null : null,
+        tipoEntrada: job.data.tipo_entry,
+        ...('action' in job.data && job.data.action === 'ot_update_instrumentos'
+          ? { generacion: { nombre: job.name, payload: job.data } } : {}),
+        error: err.message,
+      } },
     });
     if (resultado.count === 0) {
       console.warn('[generador_excel-worker] El trabajo terminó sin registro Quote en PostgreSQL', contexto);

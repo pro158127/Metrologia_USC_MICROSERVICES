@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="font-family:Arial,sans-serif;color:#1f2937;line-height:1.55">
+  <h2>Resultado de la inspección de recepción</h2>
+  <p>Hola, {{nombreCliente}}.</p>
+  <p>Después de revisar las condiciones de recepción, no fue posible continuar con la calibración de los instrumentos de la cotización <strong>{{codigoCotizacion}}</strong>.</p>
+  <p><strong>Motivo registrado:</strong> {{motivo}}</p>
+  {{#if instrumentos.length}}
+  <p>Instrumentos retirados del alcance de calibración:</p>
+  <ul>{{#each instrumentos}}<li><strong>{{nombre}}:</strong> {{motivo}}</li>{{/each}}</ul>
+  {{/if}}
+  <p>Para aclaraciones, comuníquese con el Laboratorio de Metrología de la Universidad Santiago de Cali.</p>
+  <p>Mensaje automático de MetroSoft.</p>
+</body>
+</html>

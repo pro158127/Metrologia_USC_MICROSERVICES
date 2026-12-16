@@ -25,22 +25,32 @@
     
     <div class="content">
       <div class="greeting">Hola, {{nombreCliente}}</div>
+      {{#if actualizacionInstrumentos}}
+      <p>Se actualizaron los datos técnicos de instrumentos incluidos en su Orden de Trabajo. Adjuntamos el formato vigente para su consulta.</p>
+      {{else}}
       <p>Su cotización ha sido actualizada y, con ella, la Orden de Trabajo asociada. Le enviamos el formato actualizado para que diligencie los datos técnicos de sus equipos.</p>
+      {{/if}}
       
       <div class="quote-card">
         <p style="margin: 5px 0;"><strong>N° de Orden de Trabajo:</strong> {{numeroOT}}</p>
         <p style="margin: 5px 0;"><strong>N° de Cotización Asociada:</strong> {{numeroCotizacion}}</p>
       </div>
       
+      {{#unless actualizacionInstrumentos}}
       <div class="highlight-box">
         <h3 style="margin: 0 0 10px 0; color: #0033A0; font-size: 16px;">Acción Requerida</h3>
         <p style="margin: 0; font-size: 14px;">Por favor, descargue el <strong>formato Excel adjunto</strong> actualizado, complételo con la información de sus instrumentos y <strong>responda a este correo adjuntando el archivo lleno</strong>.</p>
       </div>
+      {{/unless}}
     </div>
     
     <div class="footer">
       <p><strong>Laboratorio de Calibración y Ensayo - USC</strong></p>
+      {{#if actualizacionInstrumentos}}
+      <p>Sistema MetroSoft. Si encuentra alguna novedad, comuníquese con el laboratorio.</p>
+      {{else}}
       <p>Sistema MetroSoft. Puede responder directamente a este correo con el documento diligenciado.</p>
+      {{/if}}
     </div>
   </div>
 </body>

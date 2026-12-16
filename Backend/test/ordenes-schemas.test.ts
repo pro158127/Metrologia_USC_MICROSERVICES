@@ -24,6 +24,7 @@ test('convierte detalles de instrumentos una vez y añade su estado de calibraci
         ID_UNIDAD_FK: idUnidad,
         ESTAMPILLA: 'USC-4',
         ESTADO_IBC: { entrada: { E: true, T: false, D: true, A: false } },
+        OBSERVACIONES: 'Hallazgo de entrada documentado para el escenario de prueba.',
         calibraciones: {
           certificados: { ID_CERTIFICADO: 4, ESTADO_REVISION: 'APROBADO' },
         },

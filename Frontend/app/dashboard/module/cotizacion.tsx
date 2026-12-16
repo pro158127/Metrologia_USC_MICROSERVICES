@@ -14,6 +14,7 @@ import {
   cambiarEstadoCotizacion,
   obtenerEnviosCorreoCotizacion,
   reintentarEnvioCorreoCotizacion,
+  reenviarEnvioCorreoDestinatarioActual,
   recuperarEnvioCorreoCotizacion,
   obtenerTrazabilidadComercialCotizacion,
   type EnvioCorreoCotizacion,
@@ -362,6 +363,7 @@ const QuotationDetailView = ({
   enviosCorreo,
   cargandoEnviosCorreo,
   onReintentarCorreo,
+  onReenviarDestinatario,
   onRecuperarCorreo,
   recuperandoCorreo,
 }: QuotationDetailViewProps) => {
@@ -370,6 +372,12 @@ const QuotationDetailView = ({
   const puedeVersionar = can("cotizaciones", "crear_version_corregida");
   const puedeReintentarCorreo = can("cotizaciones", "crear_editar");
   const puedeRecuperarCorreo = can("cotizaciones", "enviar_al_cliente");
+  const puedeReenviarCorreoDestinatario = (modulo: string) => {
+    if (modulo === "cotizaciones") return can("cotizaciones", "enviar_al_cliente");
+    if (modulo === "ordenes_trabajo") return can("ordenes_de_trabajo", "crear_editar");
+    if (modulo === "entrega_y_envio") return can("entrega_y_envio", "enviar_certificados_lotes");
+    return false;
+  };
 
   return (
     <div className="rounded-2xl border border-slate-100 bg-white shadow-[0_4px_20px_-4px_rgba(15,23,42,0.04)] p-6 mt-6 animate-in slide-in-from-bottom-2 duration-200">
@@ -482,9 +490,31 @@ const QuotationDetailView = ({
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-slate-500">Destinatario: {envio.destinatario} · Intentos: {envio.intentos}</div>
+                {envio.estado === "ENVIADO" && envio.puedeReenviarDestinatario && envio.destinatarioActual && (
+                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                    <div className="text-xs text-amber-900">
+                      El servidor aceptó el correo para {envio.destinatario}, pero la plataforma no puede confirmar que la persona lo recibió. El correo guardado ahora es {envio.destinatarioActual}.
+                    </div>
+                    {puedeReenviarCorreoDestinatario(envio.modulo) && (
+                      <button
+                        type="button"
+                        onClick={() => onReenviarDestinatario(envio)}
+                        className="mt-2 inline-flex items-center gap-2 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800"
+                      >
+                        <RotateCw size={13} /> Reenviar al correo actualizado
+                      </button>
+                    )}
+                  </div>
+                )}
                 {envio.estado === "FALLIDO" && (
                   <div className="mt-3 rounded-lg border border-rose-100 bg-rose-50 p-3">
-                    <div className="text-xs font-semibold text-rose-800">No se pudo enviar. Vaya al módulo Clientes y corrija el correo del cliente; después vuelva aquí y reintente.</div>
+                    <div className="text-xs font-semibold text-rose-800">
+                      {envio.ultimoError && /direcci[oó]n.*inv[aá]lida|correo.*destinatario|destinatario.*inv[aá]lido/i.test(envio.ultimoError)
+                        ? "No se pudo enviar al correo del cliente. Corrija la dirección en Clientes y vuelva aquí para reintentar."
+                        : envio.ultimoError && /falta el archivo|no hay un (pdf|excel)|documento asociado/i.test(envio.ultimoError)
+                          ? "No se encontró el documento requerido para el envío. Revise o genere el documento en este módulo y luego reintente."
+                          : "No se pudo completar el envío. Revise el motivo indicado y corrija el dato en su módulo de origen; luego vuelva aquí para reintentar."}
+                    </div>
                     {envio.ultimoError && <div className="mt-1 break-words text-[11px] text-rose-700">Motivo: {envio.ultimoError}</div>}
                     <div className="mt-2 flex flex-wrap gap-2">
                       {puedeReintentarCorreo && (
@@ -842,6 +872,7 @@ export default function Cotizaciones() {
   const [isSaving, setIsSaving] = useState(false);
   const [idClienteSeleccionado, setIdClienteSeleccionado] = useState<number | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [errorEstado, setErrorEstado] = useState<string | null>(null);
   const [items, setItems] = useState<QuoteItem[]>([]);
   const [descuento, setDescuento] = useState<number>(0);
   const [viaticos, setViaticos] = useState<number>(0);
@@ -995,6 +1026,23 @@ export default function Cotizaciones() {
     if (idCotizacionCorreo.current === idCotizacion) await cargarEnviosCorreo(idCotizacion);
   }, [selectedQuotation, showToast, cargarEnviosCorreo]);
 
+  const handleReenviarDestinatario = useCallback(async (envio: EnvioCorreoCotizacion) => {
+    if (!selectedQuotation || !envio.destinatarioActual) return;
+    const destino = envio.destinatarioActual.trim();
+    const acepto = window.confirm(
+      `El correo anterior fue aceptado para ${envio.destinatario}. ¿Crear un nuevo envío a ${destino}? Se conservará el registro anterior y se reutilizarán los mismos documentos.`,
+    );
+    if (!acepto) return;
+    const idCotizacion = selectedQuotation.idCotizacion;
+    const response = await reenviarEnvioCorreoDestinatarioActual(idCotizacion, envio.id);
+    if (!response.ok) {
+      showToast(`❌ ${response.error ?? 'No se pudo reenviar al correo actualizado.'}`);
+      return;
+    }
+    showToast(`📨 Reenvío separado programado a ${response.data?.destinatario}. El envío anterior queda en la trazabilidad.`);
+    if (idCotizacionCorreo.current === idCotizacion) await cargarEnviosCorreo(idCotizacion);
+  }, [selectedQuotation, showToast, cargarEnviosCorreo]);
+
   const handleRecuperarCorreo = useCallback(async () => {
     if (!selectedQuotation || recuperandoCorreo) return;
     const idCotizacion = selectedQuotation.idCotizacion;
@@ -1033,7 +1081,7 @@ export default function Cotizaciones() {
 
   const openVersionModal = useCallback(() => {
     if (!selectedQuotation) return;
-    const mapeados = (selectedQuotation.detalles || []).map((d: CotizacionDetalleVista) => ({
+    const mapeados = (selectedQuotation.detalles || []).filter((d: CotizacionDetalleVista) => d.cantidad > 0).map((d: CotizacionDetalleVista) => ({
       id: d.idDetalle,
       tipoServicio: d.tipoServicio,
       magnitud: d.magnitud,
@@ -1121,14 +1169,17 @@ export default function Cotizaciones() {
       return;
     }
     setUpdatingId(id);
+    setErrorEstado(null);
     try {
       const res = await cambiarEstadoCotizacion(id, nuevoEstado, undefined, codigo);
       if (res.ok) {
         showToast(nuevoEstado === Estados.ENVIADA ? "Cotización en cola para enviar al cliente." : `✅ Estado actualizado a ${nuevoEstado}`);
         cargarCotizaciones(); // refrescar para obtener historial actualizado
       } else {
-        showToast(`❌ Error: ${res.error}`);
+        setErrorEstado(`${codigo} · ${res.error ?? "No se pudo cambiar el estado."}`);
       }
+    } catch {
+      setErrorEstado(`${codigo} · No se pudo cambiar el estado. Intenta de nuevo.`);
     } finally {
       setUpdatingId(null);
     }
@@ -1420,6 +1471,12 @@ const manejarCambioFila = useCallback(<K extends keyof QuoteItem>(
             </div>
           </div>
 
+          {errorEstado && (
+            <div role="alert" className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <span>{errorEstado}</span>
+              <button type="button" onClick={() => setErrorEstado(null)} aria-label="Cerrar aviso" className="font-bold">×</button>
+            </div>
+          )}
           <QuotationListTable
             filtered={filtered}
             setSelectedQuotation={setSelectedQuotation}
@@ -1441,6 +1498,7 @@ const manejarCambioFila = useCallback(<K extends keyof QuoteItem>(
               enviosCorreo={enviosCorreo}
               cargandoEnviosCorreo={cargandoEnviosCorreo}
               onReintentarCorreo={handleReintentarCorreo}
+              onReenviarDestinatario={handleReenviarDestinatario}
               onRecuperarCorreo={handleRecuperarCorreo}
               recuperandoCorreo={recuperandoCorreo}
           

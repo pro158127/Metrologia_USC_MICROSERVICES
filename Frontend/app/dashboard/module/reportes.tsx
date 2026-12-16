@@ -28,6 +28,7 @@ import {
   type FiltrosReporte,
 } from "@/app/action_module/reportes";
 import { generarUrlArchivo } from "@/app/action_module/archivos";
+import PdfPreview from "@/app/components/PdfPreview";
 import type { BarChartData, ConversionData, TecnicoResumen, Kpi } from "@/tipos/reportes";
 
 // Reusable Tailwind Style Maps (Sugerencia por alta repetibilidad de inputs/selects)
@@ -711,7 +712,7 @@ export function MainRendererreport() {
                   {verificando ? "Generando visor..." : "No se pudo cargar el documento."}
                 </div>
               ) : (
-                <iframe src={viewer.url} title={viewer.titulo} className="w-full h-full border-none" />
+                <PdfPreview url={viewer.url} title={viewer.titulo} />
               )}
             </div>
           </div>

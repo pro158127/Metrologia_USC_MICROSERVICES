@@ -2,7 +2,7 @@ import { Job, QueueEvents } from 'bullmq';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { EmailJobData, getEmailQueue, getRedisConnection, EMAIL_QUEUE_NAME } from '../lib/queue/queue.js';
+import { EmailJobData, EmailTemplateType, getEmailQueue, getRedisConnection, EMAIL_QUEUE_NAME } from '../lib/queue/queue.js';
 import { notificarUsuario } from './notificacion.service.js';
 import { AppError } from '../lib/errors.js';
 import { controlesDeCorreo, limpiarContenidoCorreo } from './contenido-correo.service.js';
@@ -10,6 +10,22 @@ import { controlesDeCorreo, limpiarContenidoCorreo } from './contenido-correo.se
 export const correoValido = z.email();
 export const nuevoIdColaCorreo = () => `correo-${randomUUID()}`;
 const estadosActivos = ['PENDIENTE', 'EN_PROCESO'];
+
+/** Avisos informativos como el rechazo metrológico no deben requerir PDF/Excel. */
+export function requiereAdjuntoCorreo(modulo: string, plantilla: EmailTemplateType, enlaces: string[] = []): boolean {
+  return ['cotizaciones', 'ordenes_trabajo'].includes(modulo) &&
+    plantilla !== 'rechazo_no_calibrable' && enlaces.length === 0;
+}
+
+/** Archivos del paquete de entrega: certificados, comprobantes y factura publicada. */
+export function adjuntosPaqueteCertificados(
+  certificados: readonly (string | null | undefined)[],
+  comprobantes: readonly (string | null | undefined)[],
+  factura: string | null | undefined,
+): string[] {
+  return [...new Set([...certificados, ...comprobantes, factura]
+    .filter((ruta): ruta is string => typeof ruta === 'string' && ruta.trim() !== ''))];
+}
 
 export async function enviarCorreoYEsperar(data: EmailJobData, prisma: PrismaClient, confirmarNoRecibido = false): Promise<string> {
   const adjuntos = data.context_data.huellaComprobante ?? data.minio_links ?? [];
@@ -176,20 +192,22 @@ export async function despacharCorreosPendientes(prisma: PrismaClient): Promise<
       await registrarFalloCorreo(prisma, data, jobId, new Error('Dirección ausente o inválida. Corrija el correo del destinatario.'), 0, true);
       continue;
     }
-    if (!directo && ['cotizaciones', 'ordenes_trabajo'].includes(envio.MODULO) && data.minio_links?.length === 0) {
+    if (!directo && requiereAdjuntoCorreo(envio.MODULO, data.template_type, data.minio_links)) {
       await registrarFalloCorreo(prisma, data, jobId, new Error('Falta el archivo asociado al envío. Verifique el documento antes de reintentar.'), 0, true);
       continue;
     }
 
     const job = await cola.getJob(jobId);
     if (!job) {
+      // Un resultado incierto requiere confirmación humana antes de crear otro envío.
+      if (envio.ESTADO === 'RESULTADO_INCIERTO') continue;
       if (directo) {
         if (envio.ESTADO === 'RESULTADO_INCIERTO') continue;
         await registrarFalloCorreo(prisma, data, jobId, new Error('La solicitud se interrumpió antes de confirmar el correo.'), envio.INTENTOS, true, envio.ESTADO === 'EN_PROCESO');
         continue;
       }
       if (envio.ESTADO === 'EN_PROCESO') {
-        await registrarFalloCorreo(prisma, data, jobId, new Error('Se perdió el resultado del envío. Verifique si el destinatario lo recibió antes de reintentar.'), envio.INTENTOS, true);
+        await registrarFalloCorreo(prisma, data, jobId, new Error('Se perdió el resultado del envío. Verifique si el destinatario lo recibió antes de reintentar.'), envio.INTENTOS, true, true);
         continue;
       }
       await cola.add(envio.TEMPLATE_TYPE, data, { jobId });
@@ -197,7 +215,11 @@ export async function despacharCorreosPendientes(prisma: PrismaClient): Promise<
     }
     const estado = await job.getState();
     if (estado === 'failed') {
-      await registrarFalloCorreo(prisma, data, jobId, new Error(job.failedReason), job.attemptsMade, true);
+      // El trabajo pudo fallar entre la lectura del job y getState().
+      const fallido = await cola.getJob(jobId);
+      await registrarFalloCorreo(prisma, data, jobId,
+        new Error(fallido?.failedReason || 'El servidor de correo rechazó el envío. Revise el destinatario y reintente.'),
+        fallido?.attemptsMade ?? job.attemptsMade, true);
     } else if (estado === 'completed') {
       if (job.returnvalue?.status === 'delivered') {
         await confirmarCorreo(prisma, envio.ID_ENVIO_CORREO, jobId, job.finishedOn, contexto, job.returnvalue.messageId);
@@ -234,7 +256,7 @@ export async function registrarFalloCorreo(
       : data.modulo_origen === 'cotizaciones'
         ? 'En el módulo Clientes, corrija el correo del cliente y luego reintente desde la cotización.'
         : data.modulo_origen === 'ordenes_trabajo'
-          ? 'En el módulo Clientes, corrija el correo del cliente y luego reintente desde el historial de envíos de la cotización.'
+          ? 'En el módulo Clientes, corrija el correo del cliente y luego reintente desde el historial de correos de Órdenes OT.'
         : data.modulo_origen === 'entrega_y_envio'
           ? data.template_type === 'envia_factura'
             ? 'En el módulo Órdenes OT, corrija el campo «Correo para envío de Factura» y vuelva a intentar el envío de la factura.'
@@ -252,7 +274,9 @@ export async function registrarFalloCorreo(
   if (data.id_envio_correo && persistido) {
     await prisma.$transaction(async (tx) => {
       const cambio = await tx.correo_envios.updateMany({
-        where: { ID_ENVIO_CORREO: data.id_envio_correo, ID_JOB: jobId, ESTADO: { in: incierto ? estadosActivos : [...estadosActivos, 'RESULTADO_INCIERTO'] } },
+        where: { ID_ENVIO_CORREO: data.id_envio_correo, ID_JOB: jobId,
+          ESTADO: { in: incierto || data.context_data.validarOTCliente || data.context_data.actualizacionInstrumentos
+            ? estadosActivos : [...estadosActivos, 'RESULTADO_INCIERTO'] } },
         data: { ESTADO: incierto ? 'RESULTADO_INCIERTO' : 'FALLIDO', ULTIMO_ERROR: motivo,
           ...limpiarContenidoCorreo(data.context_data) },
       });

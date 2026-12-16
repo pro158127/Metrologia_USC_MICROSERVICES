@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../lib/errors.js';
 import { registrarBitacora } from '../services/bitacora.service.js';
+import { assertPermission } from '../lib/permissions.js';
+import { validarArchivoSubidoPorUsuario } from '../services/documento-acceso.service.js';
 import {
   crearFacturaBodySchema,
   facturaRawToDtoSchema,
@@ -23,7 +25,8 @@ export default async function facturasRoutes(fastify: FastifyInstance) {
         response: { 200: respuestaFacturasSchema },
       },
     },
-    async () => {
+    async (request) => {
+      assertPermission(request, 'facturas', 'consultar');
       const facturas = await fastify.prisma.facturas.findMany({
         include: {
           ordenes_trabajo: {
@@ -50,6 +53,7 @@ export default async function facturasRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertPermission(request, 'facturas', 'crear_editar');
       const idUsuario = Number(request.user?.sub ?? 0);
       const { numero, idOrdenTrabajo, idCliente, fecha, valor, observacion, estado, archivo } = request.body;
 
@@ -62,6 +66,7 @@ export default async function facturasRoutes(fastify: FastifyInstance) {
         let idDocumento: number | null = null;
 
         if (archivo?.rutaUrl) {
+          validarArchivoSubidoPorUsuario(request, archivo.rutaUrl);
           const documento = await tx.documentos.create({
             data: {
               NOMBRE: archivo.nombre || `Factura_${numero}`,

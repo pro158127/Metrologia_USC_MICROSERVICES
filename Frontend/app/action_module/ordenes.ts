@@ -2,6 +2,7 @@
 'use server';
 
 import { auth } from '@/app/Login/types/auth';
+import { headers } from 'next/headers';
 import { fastifyRequest } from '@/app/lib/api/fastifyClient';
 import type {
   OrdenTrabajoModel,
@@ -71,12 +72,16 @@ import {ImportarOTPayload,RespuestaWorkerJob,PollingJobStatus} from "@/tipos/imp
 export async function procesarImportacionOTAction(payload: ImportarOTPayload): Promise<RespuestaWorkerJob> {
   try {
     const session = await auth();
+    const requestHeaders = await headers();
+    const forwardedIp = requestHeaders.get('x-real-ip') ?? requestHeaders.get('x-forwarded-for')?.split(',')[0];
+    const clientIp = forwardedIp?.trim().replace(/^::ffff:/, '') || '127.0.0.1';
     return await fastifyRequest<RespuestaWorkerJob>(
       session,
       '/api/v1/ordenes/importar-ote',
       {
         method: 'POST',
         body: payload,
+        tokenClaims: { clientIp },
       }
     );
   } catch (error: unknown) {
@@ -118,6 +123,7 @@ export interface InstrumentoConsolidar {
 
 export interface ConsolidarOtPayload {
   codigoActual?: string;
+  notificarCliente?: boolean;
   observaciones?: string | null;
   razonSocialCert: string | null;
   nitCert: string | null;
@@ -141,11 +147,11 @@ export interface ConsolidarOtPayload {
 export async function consolidarOrdenTrabajoAction(
   idOt: string | number,
   payload: ConsolidarOtPayload
-): Promise<RespuestaWorkerJob & { codigo?: string; responsable?: string | null }> {
+): Promise<RespuestaWorkerJob & { codigo?: string; responsable?: string | null; id_job_correo?: string }> {
   try {
     const session = await auth();
     // Enviamos el PUT al endpoint de Fastify que creamos anteriormente
-    return await fastifyRequest<RespuestaWorkerJob & { codigo?: string; responsable?: string | null }>(
+    return await fastifyRequest<RespuestaWorkerJob & { codigo?: string; responsable?: string | null; id_job_correo?: string }>(
       session,
       `/api/v1/ordenes/${idOt}/consolidar`,
       {
@@ -159,5 +165,43 @@ export async function consolidarOrdenTrabajoAction(
       ok: false,
       error: error instanceof Error ? error.message : 'Error de conexión con el servidor',
     };
+  }
+}
+
+export type HistorialCorreoOT = {
+  maestra: { id: number; codigo: string };
+  correoCliente: string | null;
+  envios: { id: number; tipo: string; destinatario: string; asunto: string; estado: string;
+    error: string | null; intentos: number; creadoAt: string; enviadoAt: string | null;
+    solicitadoPor: string | null; codigoOT: string | null }[];
+  generaciones: { id: string; estado: string; error: string | null; codigoOT: string | null }[];
+};
+
+export async function obtenerHistorialCorreoOT(id: string): Promise<HistorialCorreoOT> {
+  const respuesta = await fastifyRequest<{ data: HistorialCorreoOT }>(
+    await auth(), `/api/v1/ordenes/${id}/historial-correo`,
+  );
+  return respuesta.data;
+}
+
+export async function solicitarRecuperacionCorreoOT(
+  id: string, idEnvio: number, modo: 'reintentar' | 'reenviar', confirmar: boolean,
+) {
+  try {
+    return await fastifyRequest<{ ok: boolean; error?: string }>(await auth(),
+      `/api/v1/ordenes/${id}/historial-correo/${idEnvio}/${modo}`,
+      { method: 'POST', body: { confirmar } });
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'No se pudo recuperar el correo.' };
+  }
+}
+
+export async function solicitarGeneracionCorreoOT(id: string, idJob: string, confirmar: boolean) {
+  try {
+    return await fastifyRequest<{ ok: boolean; error?: string }>(await auth(),
+      `/api/v1/ordenes/${id}/historial-correo/generacion/${idJob}/reintentar`,
+      { method: 'POST', body: { confirmar } });
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'No se pudo recuperar la generación.' };
   }
 }

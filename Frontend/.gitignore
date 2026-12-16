@@ -14,7 +14,8 @@
 /coverage
 
 # next.js
-/.next/
+/.next/*
+/.cache/*
 /out/
 
 # production
@@ -41,3 +42,4 @@ yarn-error.log*
 next-env.d.ts
 
 /app/generated/prisma
+/public/generated/*

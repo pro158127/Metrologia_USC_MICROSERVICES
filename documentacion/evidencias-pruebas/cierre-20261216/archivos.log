@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: contenido real de PDF, imágenes y XLSX y rechazo de archivos inválidos
+ok 1 - contenido real de PDF, imágenes y XLSX y rechazo de archivos inválidos
+  ---
+  duration_ms: 244.754682
+  type: 'test'
+  ...
+# Subtest: formularios rechazan contenido falso, tipos y límite multipart antes de almacenar
+ok 2 - formularios rechazan contenido falso, tipos y límite multipart antes de almacenar
+  ---
+  duration_ms: 531.938521
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2542.453235

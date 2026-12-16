@@ -409,6 +409,7 @@ export function resolverDatosRecepcionConCeldas(recepcion: any, mappingConfig: M
 
   for (const tableConfig of mappingConfig.mappings.tables) {
     if (tableConfig.key !== 'tabla_recepcion_instrumentos') continue;
+    const tieneColumnaObservaciones = tableConfig.columns.some((col) => col.key === 'observaciones' && Boolean(col.column));
 
     const sheetName = tableConfig.sheet || 'Hoja1';
     const startRow = tableConfig.startRow;
@@ -435,7 +436,11 @@ export function resolverDatosRecepcionConCeldas(recepcion: any, mappingConfig: M
         let rawValueSalida: any = undefined; // Segunda variable para la fila de abajo
 
         switch (col.key) {
-          case 'instrumento': rawValue = item.INSTRUMENTO; break;
+          case 'instrumento':
+            rawValue = item.ESTADO_CALIBRACION === 'NO_CALIBRABLE' && !tieneColumnaObservaciones
+              ? `${item.INSTRUMENTO} (No calibrable${item.MOTIVO_NO_CALIBRABLE ? `: ${item.MOTIVO_NO_CALIBRABLE}` : ''})`
+              : item.INSTRUMENTO;
+            break;
           case 'marca': rawValue = item.MARCA; break;
           case 'modelo': rawValue = item.MODELO; break;
           case 'serie': rawValue = item.SERIE; break;
@@ -448,7 +453,12 @@ export function resolverDatosRecepcionConCeldas(recepcion: any, mappingConfig: M
             rawValue = item.TIPO_SENSOR_TEMP_ext ? 'X' : '';
             break;
           case 'estampilla': rawValue = item.ESTAMPILLA; break;
-          case 'observaciones': rawValue = item.OBSERVACIONES; break;
+          case 'observaciones':
+            rawValue = item.ESTADO_CALIBRACION === 'NO_CALIBRABLE'
+              ? [item.OBSERVACIONES, item.MOTIVO_NO_CALIBRABLE ? `No calibrable: ${item.MOTIVO_NO_CALIBRABLE}` : 'No calibrable']
+                  .filter(Boolean).join(' · ')
+              : item.OBSERVACIONES;
+            break;
 
           // 🔴 EXCLUSIVO: Manejo de matriz doble para las columnas IBC
           case 'estado_ibc_e':

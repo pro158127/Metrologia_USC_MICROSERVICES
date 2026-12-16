@@ -539,7 +539,7 @@ export const CalibracionInformes: React.FC = () => {
           <div className="text-xs leading-snug">
             <p className="font-bold">Plantillas de sello incompletas</p>
             <p className="mt-1">
-              Para subir certificados, todas las plantillas de sello deben tener su PDF (MinIO) y su
+              Para subir certificados, todas las plantillas de sello deben tener su PDF en el almacenamiento y su
               mapeo de caja. Ve a <span className="font-semibold">Administración → Sellos</span>.
             </p>
             <ul className="mt-1 list-inside list-disc text-[11px] text-amber-800">

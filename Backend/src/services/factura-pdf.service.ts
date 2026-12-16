@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { calcularMontoTotalCotizacion } from './cotizacion-money.service.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { AppError } from '../lib/errors.js';
-import { uploadBuffer } from '../lib/minioClient.js';
+import { uploadBuffer } from '../lib/objectStorageClient.js';
 import type { FacturaPdfJob } from './generacion-pendiente.service.js';
 
 export type DatosFacturaPdf = {
@@ -25,6 +25,7 @@ export type DatosFacturaPdf = {
     viaticos: number;
     descuento: number;
   };
+  lineasNoFacturadas?: { instrumento: string; motivo: string }[];
   observacion: string | null;
   valor: number;
 };
@@ -142,6 +143,12 @@ export async function generarFacturaPdf(factura: DatosFacturaPdf): Promise<Buffe
     filaDatos(['Subtotal de servicios', moneda(factura.detalle.subtotal)], ['Viáticos', moneda(factura.detalle.viaticos)],
       ['Descuento aplicado', `${factura.detalle.descuento}%`]);
   }
+  if (factura.lineasNoFacturadas?.length) {
+    seccion('Instrumentos no calibrados ni facturados');
+    for (const [indice, linea] of factura.lineasNoFacturadas.entries()) {
+      campo(`Instrumento no facturado ${indice + 1}`, `${linea.instrumento}\nMotivo registrado en recepción: ${linea.motivo}`);
+    }
+  }
   asegurarEspacio(62);
   pagina.drawRectangle({ x: margen, y: y - 42, width: ancho - margen * 2, height: 58, color: rgb(0.92, 0.95, 0.99) });
   pagina.drawText('TOTAL FACTURADO', { x: margen + 14, y: y - 3, size: 9, font: negrita, color: gris });
@@ -164,6 +171,16 @@ export async function publicarPdfFactura(prisma: PrismaClient, job: FacturaPdfJo
         CODIGO_COTIZACION: true, viaticos: true, descuento: true,
         ordenes_trabajo: { where: { VIGENTE: true }, orderBy: { ID_ORDEN_TRABAJO: 'asc' }, select: { CODIGO_OT: true } },
         cotizacion_detalles: { where: { activacion: true }, orderBy: { ID_DETALLE: 'asc' } },
+        recepciones_equipo: {
+          // Un grupo heterogéneo puede quedar cerrado cuando ninguno de sus
+          // instrumentos sea calibrable. Sus motivos continúan siendo parte
+          // de la factura y no deben desaparecer por la baja lógica del grupo.
+          orderBy: [{ VERSION: 'desc' }, { ID_RECEPCION: 'desc' }],
+          select: { recepcion_equipo_detalles: {
+            where: { ESTADO_CALIBRACION: 'NO_CALIBRABLE' },
+            select: { ID_UNIDAD_FK: true, INSTRUMENTO: true, SERIE: true, CODIGO_INVENTARIO: true, MOTIVO_NO_CALIBRABLE: true },
+          } },
+        },
       } },
     } } },
   });
@@ -176,6 +193,15 @@ export async function publicarPdfFactura(prisma: PrismaClient, job: FacturaPdfJo
     ...(cotizacion?.ordenes_trabajo.map((ot) => ot.CODIGO_OT) ?? []),
   ];
   const lineas = cotizacion?.cotizacion_detalles ?? [];
+  const vistosNoCalibrables = new Set<string>();
+  const lineasNoFacturadas = cotizacion?.recepciones_equipo.flatMap((recepcion) =>
+    recepcion.recepcion_equipo_detalles.flatMap((detalle) => {
+      const clave = detalle.ID_UNIDAD_FK ?? [detalle.INSTRUMENTO, detalle.SERIE ?? '', detalle.CODIGO_INVENTARIO ?? ''].join('|');
+      if (vistosNoCalibrables.has(clave)) return [];
+      vistosNoCalibrables.add(clave);
+      return [{ instrumento: detalle.INSTRUMENTO, motivo: detalle.MOTIVO_NO_CALIBRABLE ?? 'Motivo no registrado' }];
+    }),
+  ) ?? [];
   const subtotal = lineas.reduce((acumulado, linea) => acumulado.plus(linea.VALOR_TOTAL), new Prisma.Decimal(0));
   const viaticos = Number(cotizacion?.viaticos ?? 0);
   const descuento = cotizacion?.descuento ?? 0;
@@ -202,6 +228,7 @@ export async function publicarPdfFactura(prisma: PrismaClient, job: FacturaPdfJo
     cotizacion: orden?.cotizaciones?.CODIGO_COTIZACION ?? null,
     orden: orden?.CODIGO_OT ?? null, ordenes: [...new Set(referencias)], estadoPago: orden?.estado_pago,
     detalle,
+    lineasNoFacturadas,
     observacion: factura.OBSERVACION, valor: Number(factura.VALOR),
   });
 

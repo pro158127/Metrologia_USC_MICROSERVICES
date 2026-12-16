@@ -5,10 +5,15 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { Worker, Job, UnrecoverableError } from 'bullmq';
 import { PrismaClient, Estados } from '@prisma/client';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
+import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+} from '@aws-sdk/client-s3';
 import { getRedisConnection, getCronQueue, CronJobData, patronCronRespaldo } from '../lib/queue/queue.js';
 import { asegurarBucketExiste, s3Client } from '../lib/s3Client.js';
-import { requiredEnv } from '../lib/env.js';
 import { registrarBitacora } from '../services/bitacora.service.js';
 import { cerrarWorkersAlDetener } from '../lib/queue/worker-shutdown.js';
 import { ejecutarRespaldoProgramado } from '../services/respaldo-programado.service.js';
@@ -21,10 +26,9 @@ const prisma = new PrismaClient();
 const execFileAsync = promisify(execFile);
 const gzipAsync = promisify(gzip);
 
-const BUCKET_BACKUP = process.env.MINIO_BUCKET_BACKUP || 'backups-postgres';
-const BUCKET_MINIO = process.env.MINIO_BUCKET_NAME || 'documentos-metrologia';
-const BUCKET_MINIO_BACKUP = process.env.MINIO_BUCKET_BACKUP_MINIO || 'backups-minio';
-const MC_ALIAS = 'local';
+const BUCKET_BACKUP = process.env.OBJECT_STORAGE_BUCKET_BACKUP_DB || 'backups-postgres';
+const BUCKET_DOCUMENTS = process.env.OBJECT_STORAGE_BUCKET_NAME || 'documentos-metrologia';
+const BUCKET_DOCUMENTS_BACKUP = process.env.OBJECT_STORAGE_BUCKET_BACKUP_FILES || 'backups-archivos';
 
 // Marcador para distinguir rechazos automáticos (vencimiento) de los manuales.
 const AUTO_RECHAZO_MARCADOR = 'Vencimiento automático';
@@ -245,7 +249,7 @@ async function procesarPagosVencidos(): Promise<number> {
 }
 
 /**
- * Ejecuta un respaldo de la base de datos con pg_dump y lo sube a MinIO.
+ * Ejecuta un respaldo de la base de datos con pg_dump y lo sube al almacenamiento S3.
  * Requiere pg_dump instalado en el contenedor (postgresql-client).
  */
 async function ejecutarBackup(fechaTrabajo: number): Promise<{ key?: string; error?: string }> {
@@ -277,28 +281,44 @@ async function ejecutarBackup(fechaTrabajo: number): Promise<{ key?: string; err
   }
 }
 
-/** Configura el alias de `mc` contra MinIO. Idempotente. */
-async function configurarMc(): Promise<void> {
-  const endpoint = process.env.MINIO_ENDPOINT || 'http://minio-storage:9000';
-  const access = requiredEnv('MINIO_ACCESS_KEY');
-  const secret = requiredEnv('MINIO_SECRET_KEY');
-  await execFileAsync('mc', ['alias', 'set', MC_ALIAS, endpoint, access, secret]);
-}
-
 /**
- * Espeja el bucket de documentos hacia el bucket de respaldo de MinIO.
- * Requiere el binario `mc` instalado en el contenedor.
+ * Copia al bucket de respaldo los objetos nuevos o modificados en el origen.
+ * No elimina objetos de destino que ya no estén en el bucket de documentos.
  */
-async function ejecutarBackupMinio(): Promise<{ error?: string }> {
+async function ejecutarBackupArchivos(): Promise<{ error?: string }> {
   try {
-    await asegurarBucketExiste(s3Client, BUCKET_MINIO_BACKUP);
-    await configurarMc();
-    await execFileAsync('mc', [
-      'mirror',
-      '--overwrite',
-      `${MC_ALIAS}/${BUCKET_MINIO}`,
-      `${MC_ALIAS}/${BUCKET_MINIO_BACKUP}/`,
-    ]);
+    await asegurarBucketExiste(s3Client, BUCKET_DOCUMENTS_BACKUP);
+    let ContinuationToken: string | undefined;
+    do {
+      const page = await s3Client.send(new ListObjectsV2Command({
+        Bucket: BUCKET_DOCUMENTS,
+        ContinuationToken,
+      }));
+      for (const object of page.Contents ?? []) {
+        if (!object.Key) continue;
+        let mustCopy = true;
+        try {
+          const target = await s3Client.send(new HeadObjectCommand({
+            Bucket: BUCKET_DOCUMENTS_BACKUP,
+            Key: object.Key,
+          }));
+          mustCopy = target.ETag !== object.ETag || target.ContentLength !== object.Size;
+        } catch (error) {
+          const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+          const name = (error as { name?: string }).name;
+          if (status !== 404 && name !== 'NotFound' && name !== 'NoSuchKey') throw error;
+        }
+        if (!mustCopy) continue;
+        const encodedKey = encodeURIComponent(object.Key).replace(/%2F/g, '/');
+        await s3Client.send(new CopyObjectCommand({
+          Bucket: BUCKET_DOCUMENTS_BACKUP,
+          Key: object.Key,
+          CopySource: `${BUCKET_DOCUMENTS}/${encodedKey}`,
+          MetadataDirective: 'COPY',
+        }));
+      }
+      ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (ContinuationToken);
     return {};
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
@@ -309,10 +329,21 @@ async function ejecutarBackupMinio(): Promise<{ error?: string }> {
 async function aplicarRetencion(dias: number): Promise<{ error?: string }> {
   if (!dias || dias <= 0) return {};
   try {
-    await configurarMc();
-    await execFileAsync('mc', [
-      'rm', '--recursive', '--force', '--older-than', `${dias}d`, `${MC_ALIAS}/${BUCKET_BACKUP}/backups/`,
-    ]);
+    const cutoff = Date.now() - dias * 24 * 60 * 60 * 1000;
+    let ContinuationToken: string | undefined;
+    do {
+      const page = await s3Client.send(new ListObjectsV2Command({
+        Bucket: BUCKET_BACKUP,
+        Prefix: 'backups/',
+        ContinuationToken,
+      }));
+      for (const object of page.Contents ?? []) {
+        if (object.Key && object.LastModified && object.LastModified.getTime() < cutoff) {
+          await s3Client.send(new DeleteObjectCommand({ Bucket: BUCKET_BACKUP, Key: object.Key }));
+        }
+      }
+      ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (ContinuationToken);
     return {};
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
@@ -333,12 +364,12 @@ const worker = new Worker<CronJobData>(
         return { tarea: job.data.tarea, pagosVencidos: total };
       }
       case 'backup': {
-        if (new Set([BUCKET_BACKUP, BUCKET_MINIO, BUCKET_MINIO_BACKUP]).size !== 3) {
+        if (new Set([BUCKET_BACKUP, BUCKET_DOCUMENTS, BUCKET_DOCUMENTS_BACKUP]).size !== 3) {
           throw new UnrecoverableError('Use buckets distintos para documentos y para cada tipo de respaldo.');
         }
         const resultado = await ejecutarRespaldoProgramado(
           () => ejecutarBackup(job.timestamp),
-          ejecutarBackupMinio,
+          ejecutarBackupArchivos,
           async () => aplicarRetencion(await leerParametroNumero('RETENCION_BACKUPS', 30)),
         );
         return { tarea: job.data.tarea, ...resultado };

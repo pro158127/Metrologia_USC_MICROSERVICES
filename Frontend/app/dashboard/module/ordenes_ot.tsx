@@ -37,7 +37,10 @@ import {
   kanbanColumns,
   Tecnico,
 } from "@/tipos/tipo_ordenes_de_trabajo";
-import { consolidarOrdenTrabajoAction } from "@/app/action_module/ordenes";
+import {
+  consolidarOrdenTrabajoAction, obtenerHistorialCorreoOT, solicitarRecuperacionCorreoOT,
+  solicitarGeneracionCorreoOT, type HistorialCorreoOT,
+} from "@/app/action_module/ordenes";
 // ==========================================
 // TIPOS Y DATOS CONSTANTES
 // ==========================================
@@ -83,6 +86,106 @@ const formatearFechaCalendario = (valor?: string | Date | null): string => {
   const [anio, mes, dia] = fechaISO.split("-");
   return `${dia}/${mes}/${anio}`;
 };
+
+function HistorialCorreoOrden({ id, version }: { id: string; version?: string }) {
+  const { can } = usePermissions();
+  const [historial, setHistorial] = useState<HistorialCorreoOT | null>(null);
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [recarga, setRecarga] = useState(0);
+  const puedeEditar = can("ordenes_de_trabajo", "crear_editar");
+
+  useEffect(() => {
+    let activo = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cargar = async () => {
+      try {
+        const datos = await obtenerHistorialCorreoOT(id);
+        if (!activo) return;
+        setHistorial(datos);
+        setError("");
+        if (datos.generaciones.some((g) => ["PENDING", "PROCESSING"].includes(g.estado)) ||
+            datos.envios.some((e) => ["PENDIENTE", "EN_PROCESO"].includes(e.estado))) {
+          timer = setTimeout(() => void cargar(), 4000);
+        }
+      } catch (e) {
+        if (activo) setError(e instanceof Error ? e.message : "No se pudo consultar el historial.");
+      }
+    };
+    void cargar();
+    return () => { activo = false; clearTimeout(timer); };
+  }, [id, version, recarga]);
+
+  const ejecutar = async (accion: () => Promise<{ ok: boolean; error?: string }>) => {
+    if (ocupado) return;
+    setOcupado(true);
+    try {
+      const resultado = await accion();
+      if (!resultado.ok) throw new Error(resultado.error || "No se pudo programar el envío.");
+      setRecarga((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo programar el envío.");
+    } finally { setOcupado(false); }
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold text-slate-900">Historial de correos de la OT</h3>
+        <button type="button" onClick={() => setRecarga((n) => n + 1)}
+          className="rounded-lg border px-3 py-1 text-xs hover:bg-slate-100">Actualizar</button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+      {!historial && !error && <p className="mt-2 text-sm">Cargando historial…</p>}
+      {historial && <>
+        <p className="mt-2 text-sm text-slate-600">OT principal {historial.maestra.codigo} · Destinatario actual: {historial.correoCliente || "Sin configurar"}</p>
+        {!historial.envios.length && !historial.generaciones.length && <p className="mt-2 text-sm">No hay envíos registrados.</p>}
+        {historial.generaciones.map((g) => <div key={g.id} className="mt-2 rounded-lg bg-amber-50 p-3 text-sm">
+          Generación documental {g.estado === "FAILED" ? "fallida" : "en curso"}. {g.error}
+          {g.estado === "FAILED" && puedeEditar && <button type="button" disabled={ocupado}
+            className="ml-2 rounded border px-2 py-1 hover:bg-white disabled:opacity-50"
+            onClick={() => {
+              const cambio = g.codigoOT !== historial.maestra.codigo;
+              if (cambio && !window.confirm("La OT cambió. ¿Deseas generar y notificar la versión vigente?")) return;
+              void ejecutar(() => solicitarGeneracionCorreoOT(id, g.id, cambio));
+            }}>Reintentar generación</button>}
+        </div>)}
+        {historial.envios.map((e, index) => <div key={e.id} className="mt-2 rounded-lg border p-3 text-sm">
+          <p className="font-semibold">{e.asunto}</p>
+          <p>{e.destinatario} · {e.estado} · {e.intentos} intento(s)</p>
+          <p className="text-xs text-slate-500">{new Date(e.creadoAt).toLocaleString("es-CO")}</p>
+          <p className="text-xs text-slate-500">OT {e.codigoOT || historial.maestra.codigo} · Solicitado por {e.solicitadoPor || "Sistema"}</p>
+          {e.enviadoAt && <p className="text-xs text-slate-500">Aceptado por SMTP el {new Date(e.enviadoAt).toLocaleString("es-CO")}</p>}
+          {e.error && <p className="text-red-700">{e.error}</p>}
+          {index === 0 && e.estado === "FALLIDO" && <p className="mt-1 text-xs text-slate-600">
+            Si la dirección es incorrecta, corrígela en Clientes y luego reintenta desde aquí.
+          </p>}
+          {index === 0 && e.estado === "RESULTADO_INCIERTO" && <p className="mt-1 text-xs text-amber-700">
+            Confirma con el cliente si recibió el mensaje antes de repetirlo.
+          </p>}
+          {index === 0 && puedeEditar && <div className="mt-2 flex gap-2">
+            {(e.estado === "FALLIDO" || e.estado === "RESULTADO_INCIERTO") &&
+              <button type="button" disabled={ocupado} className="rounded border px-3 py-1 hover:bg-slate-100 disabled:opacity-50"
+                onClick={() => {
+                  const incierto = e.estado === "RESULTADO_INCIERTO";
+                  if (incierto && !window.confirm("¿Confirmaste con el cliente que no recibió el correo?")) return;
+                  const cambio = Boolean(e.codigoOT && e.codigoOT !== historial.maestra.codigo);
+                  if (cambio && !window.confirm("La OT cambió. ¿Deseas enviar la versión vigente?")) return;
+                  void ejecutar(() => solicitarRecuperacionCorreoOT(id, e.id, "reintentar", incierto || cambio));
+                }}>Reintentar envío</button>}
+            {e.estado === "ENVIADO" && <button type="button" disabled={ocupado}
+              className="rounded border px-3 py-1 hover:bg-slate-100 disabled:opacity-50"
+              onClick={() => {
+                if (window.confirm("¿Deseas enviar la versión vigente de la OT al correo actual del cliente?")) {
+                  void ejecutar(() => solicitarRecuperacionCorreoOT(id, e.id, "reenviar", true));
+                }
+              }}>Reenviar</button>}
+          </div>}
+        </div>)}
+      </>}
+    </section>
+  );
+}
 
 const normalizarLugarCalibracion = (
   ot: OrdenTrabajoModel,
@@ -647,6 +750,7 @@ export const OrderFormRCM05: React.FC<OrderFormRCM05Props> = ({
   orderDraft,
   updateOrderDraft,
   instrumentDrafts,
+  instrumentosOriginales,
   updateInstrumentDraft,
   technicians,
   saveOrderEdits,
@@ -654,6 +758,16 @@ export const OrderFormRCM05: React.FC<OrderFormRCM05Props> = ({
 }) => {
   const { can } = usePermissions();
   const puedeEditar = can("ordenes_de_trabajo", "crear_editar");
+  const [notificarCliente, setNotificarCliente] = useState(false);
+  const firmaTecnica = (lista: Instrument[]) => JSON.stringify(lista.map((i) => [
+    i.id, i.fabricante?.trim() || null, i.modelo?.trim() || null, i.serie?.trim() || null,
+    i.codigoInventario?.trim() || null, i.ubicacion?.trim() || null, i.puntosCalibrar ?? [],
+    i.unidad?.trim() || null, i.intervaloRango?.trim() || null, i.resolucion?.trim() || null,
+    i.declaracionConformidad, i.limiteControlEMC?.trim() || null,
+    i.docEspecificacion?.trim() || null, i.reglaDecision?.trim() || null,
+  ]));
+  const hayCambioTecnico = firmaTecnica(instrumentDrafts) !== firmaTecnica(instrumentosOriginales);
+  useEffect(() => { if (!editingOrder || !hayCambioTecnico) setNotificarCliente(false); }, [editingOrder, hayCambioTecnico]);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     datosCertificado: true,
     instrumentos: true,
@@ -988,11 +1102,20 @@ export const OrderFormRCM05: React.FC<OrderFormRCM05Props> = ({
           </Section>
 
           {/* Botón guardar */}
+          {puedeEditar && hayCambioTecnico && (
+            <label className="flex items-start gap-3 rounded-xl bg-blue-50 p-3 text-sm text-slate-800">
+              <input type="checkbox" className="mt-1" checked={notificarCliente}
+                onChange={(e) => setNotificarCliente(e.target.checked)} />
+              <span><strong>Notificar al cliente sobre los cambios técnicos</strong>
+                <span className="block text-xs">Se enviará un solo correo con la OT principal vigente.</span>
+              </span>
+            </label>
+          )}
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             {puedeEditar && (
             <button
               type="button"
-              onClick={saveOrderEdits}
+              onClick={() => saveOrderEdits(hayCambioTecnico && notificarCliente)}
               className="rounded-xl bg-emerald-600 text-white px-6 py-2.5 font-bold text-xs hover:bg-emerald-700 shadow-md border-none cursor-pointer transition"
             >
               Consolidar Orden R-CM05
@@ -1640,7 +1763,7 @@ const ordenSeleccionadaActual = ordenesTrabajo.find(
     );
   };
 
-const saveOrderEdits = async () => {
+const saveOrderEdits = async (notificarCliente = false) => {
     if (!selectedOT || !orderDraft || savingOTRef.current) return;
     savingOTRef.current = true;
     setSavingOT(true);
@@ -1652,6 +1775,7 @@ const saveOrderEdits = async () => {
       // 🟢 2. Estructuración del Payload
       const payload = {
         codigoActual: selectedOT.codigo,
+        notificarCliente,
         observaciones: orderDraft.observacionesGenerales.trim() || null,
         razonSocialCert: orderDraft.razonSocialCert.trim() || null,
         nitCert: orderDraft.nitCert.trim() || null,
@@ -1717,7 +1841,9 @@ const saveOrderEdits = async () => {
       ]);
       setEditingOrder(false);
       setEditingTechnician(false);
-      showToast(response.id_job
+      showToast(response.id_job_correo
+        ? "Orden consolidada. El aviso al cliente quedó en preparación; consulta el historial de correo."
+        : response.id_job
         ? `✅ Orden consolidada. Generación documental en curso (${response.id_job})`
         : "✅ Cambios guardados. No hubo cambios que requirieran una nueva versión documental.");
 
@@ -1967,7 +2093,7 @@ const saveOrderEdits = async () => {
             onAssignTechnician={(idUsuario: number, id_instrumentos: string | number) => 
               updateInstrumentDraft(id_instrumentos.toString(), "asignado", idUsuario)
             }
-            onSaveAssignments={saveOrderEdits}
+            onSaveAssignments={() => void saveOrderEdits(false)}
             saving={savingOT}
           />
 
@@ -1977,11 +2103,13 @@ const saveOrderEdits = async () => {
             orderDraft={orderDraft}
             updateOrderDraft={updateOrderDraft}
             instrumentDrafts={instrumentDrafts}
+            instrumentosOriginales={selectedOT.instrumentos ?? []}
             updateInstrumentDraft={updateInstrumentDraft}
             technicians={technicians}
             saveOrderEdits={saveOrderEdits}
             tarifas={tarifaOptions}
           />
+          <HistorialCorreoOrden key={selectedOT.id} id={selectedOT.id} version={selectedOT.codigo} />
         </div>
       )}
 

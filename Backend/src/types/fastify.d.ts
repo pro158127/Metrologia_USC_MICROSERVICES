@@ -36,6 +36,7 @@ export interface NextAuthJWTPayload {
   exp?: number;
   jti?: string;
   sessionVersion?: number;
+  clientIp?: string;
 }
 
 declare module '@fastify/jwt' {

@@ -52,9 +52,18 @@ next-env.d.ts
 *.deb
 
 .docker-data/
-*.sql.gz.pnpm-store/
+*.sql.gz
+.pnpm-store/
+**/.next/
+**/.cache/
+Frontend/next-env.d.ts
+Frontend/public/generated/
 
 # Documentación de trabajo local: no publicar ni incluir en commits.
 /docs-local/
 .deployment-credentials
 .deployment-credentials
+
+# Python bytecode
+__pycache__/
+*.py[cod]

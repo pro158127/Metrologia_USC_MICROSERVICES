@@ -33,11 +33,48 @@ import { sincronizarOTMaestraDesdeRecepcion } from '../services/recepcion-ot-syn
 import { siguienteVersionOT } from '../services/versionado-ot.service.js';
 import { cotizacionAdmiteImportacionVinculada } from '../services/importacion-cotizacion.service.js';
 import { validarClienteActivoParaOperacion } from '../services/cliente-operacion.service.js';
+import { historialCorreoOT, recuperarCorreoOT, recuperarGeneracionOT } from '../services/correo-ot.service.js';
+import { validarArchivoSubidoPorUsuario } from '../services/documento-acceso.service.js';
 
 export default async function ordenesRoutes(fastify: FastifyInstance) {
   fastify.setValidatorCompiler(validatorCompiler);
   fastify.setSerializerCompiler(serializerCompiler);
   const app = fastify.withTypeProvider<ZodTypeProvider>();
+
+  app.get('/api/v1/ordenes/:id/historial-correo', {
+    preHandler: [fastify.authenticate], schema: { params: z.object({ id: z.coerce.number().int().positive() }) },
+  }, async (request) => {
+    assertPermission(request, 'ordenes_de_trabajo', 'ver_listado');
+    return { ok: true, data: await historialCorreoOT(fastify.prisma, request.params.id) };
+  });
+
+  app.post('/api/v1/ordenes/:id/historial-correo/:idEnvio/:modo', {
+    preHandler: [fastify.authenticate], schema: {
+      params: z.object({ id: z.coerce.number().int().positive(), idEnvio: z.coerce.number().int().positive(),
+        modo: z.enum(['reintentar', 'reenviar']) }),
+      body: z.object({ confirmar: z.boolean().default(false) }),
+    },
+  }, async (request) => {
+    assertPermission(request, 'ordenes_de_trabajo', 'crear_editar');
+    const { id, idEnvio, modo } = request.params;
+    const data = await fastify.prisma.$transaction((tx) => recuperarCorreoOT(
+      tx, id, idEnvio, modo, request.body.confirmar, Number(request.user?.sub) || null, request.ip,
+    ), { timeout: 30_000 });
+    return { ok: true, data };
+  });
+
+  app.post('/api/v1/ordenes/:id/historial-correo/generacion/:idJob/reintentar', {
+    preHandler: [fastify.authenticate], schema: {
+      params: z.object({ id: z.coerce.number().int().positive(), idJob: z.string().uuid() }),
+      body: z.object({ confirmar: z.boolean().default(false) }),
+    },
+  }, async (request) => {
+    assertPermission(request, 'ordenes_de_trabajo', 'crear_editar');
+    const data = await fastify.prisma.$transaction((tx) => recuperarGeneracionOT(
+      tx, request.params.id, request.params.idJob, request.body.confirmar, Number(request.user?.sub) || null, request.ip,
+    ), { timeout: 30_000 });
+    return { ok: true, data };
+  });
 
   app.get(
     '/api/v1/ordenes/cotizaciones-importables',
@@ -112,6 +149,7 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
     async (request, reply) => {
       const { s3KeyTemp, tipoFlujo, idCotizacion } = request.body;
       const idUsuario = Number(request.user?.sub ?? 0);
+      validarArchivoSubidoPorUsuario(request, s3KeyTemp);
 
       if (idCotizacion !== undefined) {
         const cotizacion = await fastify.prisma.cotizaciones.findUnique({
@@ -148,7 +186,8 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
           mappingConfig: map, // Aquí puedes cargar el JSON de config maestro o pasarlo desde la DB
           id_cotizacion: idCotizacion, // Si es undefined, el Worker creará la cotización
           idUsuario,
-          tipoFlujo
+          tipoFlujo,
+          clientIp: request.user?.clientIp ?? request.ip,
         }, { jobId: idTrabajo });
 
         return reply.code(200).send({ 
@@ -244,7 +283,9 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
           include: { historial_tarifas: true },
         }),
 
+        // La respuesta inicial no necesita documentos de otros módulos.
         fastify.prisma.documentos.findMany({
+          where: { ID_ORDEN_TRABAJO_FK: { not: null } },
           include: { version_documentos: true },
         }),
       ]);
@@ -280,6 +321,7 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
 
       try {
         let quoteJobId: string | undefined;
+        let correoJobId: string | undefined;
         let codigoOT: string | undefined;
         let responsableOT: string | null = null;
         let estadoFinal: string | undefined;
@@ -402,6 +444,14 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
           for (const { actual, campos, cambio, asignado } of cambiosInstrumentos) {
             const reasignado = asignado !== actual.asignado;
             if (reasignado) await validarAsignacionPermitida(tx, id, actual.ID_DETALLE);
+            if (reasignado && asignado != null) {
+              const tecnico = await tx.usuarios.findFirst({
+                where: { ID_USUARIO_AUTO_INCREMENT: asignado, ESTADO: true, elminado: false,
+                  roles: { NOMBRE_ROL: { in: ['Técnico', 'Coordinadora', 'Director Técnico'] } } },
+                select: { ID_USUARIO_AUTO_INCREMENT: true },
+              });
+              if (!tecnico) throw new AppError(409, 'El técnico seleccionado no está disponible para la asignación.');
+            }
             if (cambio) {
               if (otBase.estado === 'Certificado_enviado') {
                 throw new AppError(409, 'La OT ya tiene certificados enviados.');
@@ -449,11 +499,40 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
               tipo: 3, id_registro: idRecepcion, codigo_actual: codigo, tipo_entry: 'prod', id_usuario: idUsuario,
             });
           }
-          if (cambioInstrumentos && otBase.ID_OT_PADRE_FK &&
-              await sincronizarOTMaestraDesdeRecepcion(tx, otBase.ID_OT_PADRE_FK)) {
-            await registrarGeneracionPendiente(tx, 'generar_ot_consolidada', {
-              tipo: 2, id_registro: otBase.ID_OT_PADRE_FK, tipo_entry: 'prod', id_usuario: idUsuario,
+          if (data.notificarCliente && cambioInstrumentos && otBase.ID_OT_PADRE_FK &&
+              cambiosInstrumentos.some(({ actual, cambio }) => cambio && !actual.ID_UNIDAD_FK)) {
+            throw new AppError(409, 'No se puede notificar la OT maestra: falta la vinculación de una unidad.');
+          }
+          const cambioMaestra = cambioInstrumentos && otBase.ID_OT_PADRE_FK
+            ? await sincronizarOTMaestraDesdeRecepcion(tx, otBase.ID_OT_PADRE_FK) : false;
+          if (data.notificarCliente && cambioInstrumentos && otBase.ID_OT_PADRE_FK) {
+            const maestra = await tx.ordenes_trabajo.findUnique({
+              where: { ID_ORDEN_TRABAJO: otBase.ID_OT_PADRE_FK }, select: { VIGENTE: true },
             });
+            if (!maestra?.VIGENTE) throw new AppError(409, 'La OT maestra ya no está vigente.');
+            const hijas = await tx.ordenes_trabajo.findMany({
+              where: { ID_OT_PADRE_FK: otBase.ID_OT_PADRE_FK, VIGENTE: true },
+              select: { orden_trabajo_detalles: { where: { OR: [{ activacion: true }, { activacion: null }] },
+                select: { ID_UNIDAD_FK: true } } },
+            });
+            const unidades = hijas.flatMap((hija) => hija.orden_trabajo_detalles.map((d) => d.ID_UNIDAD_FK));
+            const detallesMaestra = await tx.orden_trabajo_detalles.findMany({
+              where: { ID_ORDEN_TRABAJO_FK: otBase.ID_OT_PADRE_FK, OR: [{ activacion: true }, { activacion: null }] },
+              select: { ID_UNIDAD_FK: true },
+            });
+            if (unidades.some((unidad) => !unidad) || new Set(unidades).size !== unidades.length ||
+                detallesMaestra.length !== unidades.length ||
+                unidades.some((unidad) => !detallesMaestra.some((d) => d.ID_UNIDAD_FK === unidad))) {
+              throw new AppError(409, 'La OT maestra no contiene todas las unidades vinculadas. Revisa sus órdenes por sitio antes de notificar.');
+            }
+          }
+          if (otBase.ID_OT_PADRE_FK && (cambioMaestra || (data.notificarCliente && cambioInstrumentos))) {
+            const trabajoMaestro = await registrarGeneracionPendiente(tx, 'generar_ot_consolidada', {
+              tipo: 2, id_registro: otBase.ID_OT_PADRE_FK, tipo_entry: 'prod', id_usuario: idUsuario,
+              action: data.notificarCliente && cambioInstrumentos ? 'ot_update_instrumentos' : undefined,
+              force_regenerate: data.notificarCliente && cambioInstrumentos,
+            });
+            if (data.notificarCliente && cambioInstrumentos) correoJobId = trabajoMaestro.id;
           }
 
           // A. Actualizar cabecera de la OT
@@ -496,8 +575,29 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
               data: nuevaVersionOT,
             });
             codigoOT = versionada.CODIGO_OT;
+            const cambiosAsignacion = cambiosInstrumentos.filter(({ actual, asignado }) => asignado !== actual.asignado);
+            for (const { actual, asignado } of cambiosAsignacion) {
+              if (asignado == null) continue;
+              await tx.notificaciones.create({ data: {
+                ID_USUARIO_FK: asignado,
+                MENSAJE: `Se te asignó el instrumento ${actual.INSTRUMENTO} de la OT ${versionada.CODIGO_OT}.`,
+                MODULO: 'ordenes_trabajo',
+                NIVEL_PRIORIDAD: 'NORMAL',
+                VISTO: false,
+              } });
+            }
+            const idsTecnicos = [...new Set(cambiosAsignacion.flatMap(({ actual, asignado }) =>
+              [actual.asignado, asignado].filter((id): id is number => typeof id === 'number'),
+            ))];
+            const tecnicos = idsTecnicos.length ? await tx.usuarios.findMany({
+              where: { ID_USUARIO_AUTO_INCREMENT: { in: idsTecnicos } },
+              select: { ID_USUARIO_AUTO_INCREMENT: true, NOMBRE_COMPLETO: true },
+            }) : [];
+            const nombreTecnico = (id: number | null) => id == null
+              ? 'Sin asignar'
+              : tecnicos.find((tecnico) => tecnico.ID_USUARIO_AUTO_INCREMENT === id)?.NOMBRE_COMPLETO ?? `Usuario #${id}`;
             await registrarBitacora(tx, {
-              action: 'UPDATE',
+              action: cambioAsignacion && !cambioEscalar && !cambioInstrumentos ? 'ASSIGNMENT_UPDATE' : 'UPDATE',
               tableName: 'ordenes_trabajo',
               recordId: id,
               userId: idUsuario,
@@ -508,12 +608,31 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
                 estadoAnterior: otActualizada.estado,
                 estadoNuevo: estadoFinal,
                 recepcionesVersionadas: [...recepcionesCambiadas.keys()],
+                notificacionClienteSolicitada: Boolean(data.notificarCliente && cambioInstrumentos),
+                idOtNotificada: data.notificarCliente && cambioInstrumentos ? otBase.ID_OT_PADRE_FK ?? id : null,
+                cambiosTecnicos: cambiosInstrumentos.filter(({ cambio }) => cambio).map(({ actual, campos }) => ({
+                  idDetalle: actual.ID_DETALLE,
+                  instrumento: actual.INSTRUMENTO,
+                  campos: Object.keys(campos).filter((clave) =>
+                    JSON.stringify(actual[clave as keyof typeof campos]) !== JSON.stringify(campos[clave as keyof typeof campos])),
+                })),
+                asignaciones: cambiosAsignacion
+                  .map(({ actual, asignado }) => ({
+                    idDetalle: actual.ID_DETALLE,
+                    instrumento: actual.INSTRUMENTO,
+                    asignadoAnterior: nombreTecnico(actual.asignado),
+                    asignadoNuevo: nombreTecnico(asignado),
+                  })),
               },
             });
             const quoteJob = await registrarGeneracionPendiente(tx, 'generar_ot_consolidada', {
               tipo: 2, id_registro: id, tipo_entry: 'prod', id_usuario: idUsuario,
+              action: data.notificarCliente && cambioInstrumentos && !otBase.ID_OT_PADRE_FK
+                ? 'ot_update_instrumentos' : undefined,
+              force_regenerate: data.notificarCliente && cambioInstrumentos && !otBase.ID_OT_PADRE_FK,
             });
             quoteJobId = quoteJob.id;
+            if (data.notificarCliente && cambioInstrumentos && !otBase.ID_OT_PADRE_FK) correoJobId = quoteJob.id;
           }
         });
 
@@ -526,6 +645,7 @@ export default async function ordenesRoutes(fastify: FastifyInstance) {
           ok: true, 
           message: 'Orden consolidada y encolada para generación documental',
           id_job: quoteJobId,
+          id_job_correo: correoJobId,
           estado: estadoFinal,
           codigo: codigoOT,
           responsable: responsableOT,

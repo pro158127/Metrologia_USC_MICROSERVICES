@@ -1,5 +1,7 @@
 # Plan de pruebas del sistema de Metrología USC
 
+> **Actualización de revisión — 9 de diciembre de 2026:** el registro de requisitos se está alineando con el comportamiento actual del código, sin cambiar la lógica funcional. Consultar [Requerimientos actuales](REQUERIMIENTOS_ACTUALES_SISTEMA_METROLOGIA.md) y [Matriz trazable](MATRIZ_PRUEBAS_TRAZABLE.md) para el inventario `ACT-*`, la ejecución vigente y los casos de correo IMAP. La tabla histórica de este documento conserva el plan previo y no debe interpretarse como una ejecución actualizada.
+
 **Propósito:** revisar que cada módulo cumple su trabajo, que las reglas de negocio no permiten estados inválidos y que un cambio en un módulo no daña el flujo de los demás.
 
 **Estado de ejecución:** revisión inicial realizada el 15 de noviembre de 2026. Los resultados reales de los comandos ejecutados están al final. Las pruebas que requieren base de datos, MinIO, Redis, servidor de correo o usuarios de aceptación quedan pendientes hasta que esos servicios estén disponibles.

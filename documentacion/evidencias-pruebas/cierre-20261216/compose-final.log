@@ -1,0 +1,18 @@
+QA aislado de Compose del servidor · 16-dic-2026
+Build limpio realizado con imágenes de prueba, datos sintéticos y SMTP sin salida real.
+backend Up 4 minutes (healthy)
+bootstrap Exited (0) 4 minutes ago
+frontend Up 4 minutes (healthy)
+nginx Up 2 minutes
+postgres_db Up 9 minutes (healthy)
+redis_cache Up 9 minutes (healthy)
+seaweedfs Up 9 minutes
+worker_cron Up 4 minutes
+worker_datos Up 4 minutes
+worker_documentos Up 4 minutes
+/Login HTTP 200 0.015063s
+/api/auth/csrf HTTP 200 0.007754s
+/dashboard HTTP 307 0.007320s
+Inicio de sesión con credencial aleatoria de QA: HTTP 200, cookie y sesión válidas, dashboard HTTP 200.
+Segundo bootstrap sobre la misma base: esquema verificado, sin volver a ejecutar seed.
+Prueba adicional de inicialización con cambio de rol, correo, esquema y trigger en PostgreSQL aislado: aprobada.

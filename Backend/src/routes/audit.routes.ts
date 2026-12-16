@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../lib/errors.js';
+import { assertPermission } from '../lib/permissions.js';
 import { filtrosExportarSchema, consultarBitacoraQuerySchema, respuestaBitacoraSchema } from './audit.schemas.js';
 
 function formatearDetalles(details: unknown): string {
@@ -52,6 +53,7 @@ export default async function auditRoutes(fastify: FastifyInstance) {
       },
     },
     async (request) => {
+      assertPermission(request, 'administracion', 'consultar_bitacora_auditoria');
       const { tableName, recordId, action, userId, desde, hasta } = request.query;
       const page = request.query.page ?? 1;
       const limit = request.query.limit ?? 20;

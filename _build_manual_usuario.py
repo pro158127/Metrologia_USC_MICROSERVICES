@@ -10,11 +10,11 @@ from pathlib import Path
 ROOT = Path('/home/casa-sanchez/Escritorio/Metrologia_USC_NEXJS')
 OUT = ROOT / 'documentacion' / 'MANUAL_USUARIO_SISTEMA_METROLOGIA_USC_APA.docx'
 LOGO = ROOT / 'Backend' / 'src' / 'templates' / 'logo-universidad-usc.jpg'
-BLUE = '005A9C'
-NAVY = '14304A'
-PALE = 'EAF2F8'
-INK = '1D2733'
-GRAY = '5C6770'
+BLUE = '000000'
+NAVY = '000000'
+PALE = 'F2F2F2'
+INK = '000000'
+GRAY = '000000'
 
 doc = Document()
 sec = doc.sections[0]
@@ -54,7 +54,7 @@ def table(headers, rows, widths=None, size=9):
     t = doc.add_table(rows=1, cols=len(headers)); t.alignment = WD_TABLE_ALIGNMENT.CENTER; t.style = 'Table Grid'
     t.autofit = False
     for i, h in enumerate(headers):
-        set_cell_text(t.rows[0].cells[i], h, True, 'FFFFFF', size); shade(t.rows[0].cells[i], NAVY)
+        set_cell_text(t.rows[0].cells[i], h, True, '000000', size); shade(t.rows[0].cells[i], 'E6E6E6')
     trPr = t.rows[0]._tr.get_or_add_trPr(); repeat = OxmlElement('w:tblHeader'); repeat.set(qn('w:val'), 'true'); trPr.append(repeat)
     for ridx, row in enumerate(rows):
         cells = t.add_row().cells
@@ -93,7 +93,7 @@ def add_figure(number, title, filename, note):
     p = doc.add_paragraph(); p.paragraph_format.keep_with_next = True; p.paragraph_format.space_before = Pt(8); p.paragraph_format.space_after = Pt(2)
     r = p.add_run(f'Figura {number}'); r.bold = True
     p = doc.add_paragraph(); p.paragraph_format.keep_with_next = True; p.paragraph_format.space_after = Pt(5)
-    r = p.add_run(title); r.italic = True
+    r = p.add_run(title); r.bold = True
     p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.keep_with_next = True; p.paragraph_format.space_after = Pt(2)
     from PIL import Image
     img_path = FIG / filename
@@ -122,7 +122,7 @@ p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_fo
 p.add_run().add_picture(str(LOGO), width=Inches(1.28))
 p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_before = Pt(35); p.paragraph_format.space_after = Pt(22)
 r = p.add_run('Manual de usuario del sistema de gestión del laboratorio de metrología USC'); r.bold = True; r.font.name='Arial'; r.font.size=Pt(20); r.font.color.rgb=RGBColor.from_string(NAVY)
-for line in ['Cristian Sánchez Mosquera', 'Universidad Santiago de Cali', 'Laboratorio de Metrología', '25 de noviembre de 2026']:
+for line in ['Cristian Sánchez Mosquera', 'Universidad Santiago de Cali', 'Laboratorio de Metrología', '26 de noviembre de 2026']:
     p=doc.add_paragraph(); p.alignment=WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_after=Pt(8); p.add_run(line)
 doc.add_page_break()
 
@@ -214,40 +214,195 @@ modules = [
 ('15. Administración del sistema', 'Administra cuentas, roles, bitácora, plantillas de documentos, sellos y parámetros según permisos. La bitácora permite auditar; no se edita ni elimina desde la aplicación.', ['Gestión de usuarios: busca usuario, crea o edita nombre, correo, rol y estado. Guarda y verifica el resultado.', 'Bitácora: filtra fecha, usuario, rol, acción o módulo; usa Cargar anteriores para consultar páginas previas.', 'Plantillas: selecciona módulo/plantilla, revisa el mapeo y publica la versión aprobada.', 'Sello y marca de agua: revisa documento y configuración; activa solo el sello correcto.', 'Parámetros del sistema: modifica valores numéricos en sus campos de tipo número y guarda.', 'Después de editar un usuario, recuerda que el sistema puede desconectar sus sesiones activas.'], ['Director administra usuarios y roles, consulta bitácora y modifica plantillas, sellos y parámetros.', 'Coordinadora puede configurar plantillas y parámetros, pero no usuarios, roles, bitácora ni sello en el permiso base.', 'Secretaría, Técnico y Gestor Comercial no tienen acceso administrativo.'], ['Crear una cuenta crea una identidad de acceso y el sistema programa un correo de credenciales. Verifica que el correo esté bien escrito antes de guardar.', 'Si el correo de credenciales falla, la cuenta puede quedar creada; corrige el correo del usuario y usa el proceso de recuperación para que la persona reciba un código nuevo. No compartas la contraseña temporal por chat.', 'No elimines usuarios para resolver un error de correo; actualiza dirección/estado y registra la acción.']),
 ]
 
+# Referencia de controles: propósito y resultado de los campos/botones visibles.
+# La guía describe cada control desde la interfaz y aclara los botones que escriben.
+controlos = {
+    '3. Dashboard': [
+        ('Indicadores Clientes, Cotizaciones, OT y Facturas', 'Abren o resumen el volumen del trabajo asociado a cada módulo; el número no sustituye abrir el registro.', 'Solo consulta.'),
+        ('Tarjetas de pendientes y alertas', 'Señalan órdenes sin responsable, cotizaciones por atender y documentos pendientes; usa el acceso a pendientes para ir al registro.', 'No modifica registros.'),
+        ('Actividad reciente y gráficas', 'Resumen de cambios recientes y tendencias del periodo que presenta la pantalla.', 'Solo lectura.'),
+        ('Notificaciones (campana)', 'Abre avisos dirigidos a la cuenta y permite revisar su estado.', 'No confundir con un correo enviado.'),
+        ('Menú de módulos / perfil / Cerrar sesión', 'Abre los módulos permitidos, opciones de perfil y finaliza la sesión.', 'Cerrar sesión termina el acceso de esta cuenta.'),
+    ],
+    '4. Clientes y perfil del cliente': [
+        ('Buscar por razón social, NIT…', 'Filtra el listado por nombre o identificación.', 'No cambia los datos.'),
+        ('Todos / Activos / Inactivos', 'Limita la lista a todos los clientes o al estado seleccionado.', 'Filtro de consulta.'),
+        ('Nuevo cliente', 'Abre un formulario para crear un contacto maestro.', 'Crear Cliente persiste el registro; Cancelar cierra sin guardar.'),
+        ('Razón Social; NIT/Cédula; Correo Electrónico', 'Identifica al cliente y define el destinatario de cotizaciones. Razón social, identificación y correo son obligatorios.', 'Comprueba el correo antes de guardar.'),
+        ('Nombre de Contacto; Teléfono; Ciudad; Tipo de Cliente; Dirección; Observación', 'Datos de contacto, ciudad seleccionada, tipo Natural/Jurídico y notas de atención.', 'La lista de ciudades se elige del selector.'),
+        ('Adjuntar Documento RUT', 'Selecciona o arrastra un PDF o imagen del RUT del cliente.', 'Revisa el archivo antes de crear.'),
+        ('Ver Perfil', 'Abre los datos maestros y el historial de cotizaciones del cliente; permite filtrar por código y estado.', 'Consulta.'),
+        ('Editar', 'Carga el mismo registro en el formulario para corregir sus campos.', 'Guardar cambios escribe la actualización.'),
+        ('Activar / Desactivar cliente', 'Cambia el estado del cliente para controlar su uso en nuevas operaciones.', 'Acción solo para Director y Gestor Comercial en la configuración base.'),
+        ('Cancelar / Crear Cliente / Guardar cambios', 'Descarta la edición o crea/actualiza el registro.', 'Confirma el resultado en la lista; no hay borrado físico general.'),
+    ],
+    '5. Cotizaciones y tarifas': [
+        ('Buscar cotización…; filtros Todos/BORRADOR/ENVIADA/APROBADA/RECHAZADA/EN_SEGUIMIENTO', 'Busca por código o cliente y restringe el listado por estado.', 'Consulta.'),
+        ('Nueva cotización', 'Abre un asistente de dos etapas: seleccionar cliente y completar el formulario.', 'El botón Siguiente se habilita cuando hay cliente seleccionado.'),
+        ('Seleccionar cliente / buscador de cliente', 'Busca el cliente registrado que será destinatario y titular de la propuesta.', 'Si el correo está mal, corrígelo en Clientes antes de enviar.'),
+        ('Agregar ítems', 'Añade una línea a la propuesta. Cada línea define tipo de servicio, magnitud, instrumento/puntos, lugar de calibración, norma, cantidad y precio unitario.', 'El precio se toma de la tarifa disponible; verifica instrumento y sitio.'),
+        ('Tipo de servicio / Magnitud / Equipo o puntos / Lugar / Norma', 'Caracteriza el trabajo ofertado. Las listas posteriores se habilitan según las selecciones previas.', 'Evita combinar una tarifa con un servicio o instrumento diferente.'),
+        ('Cantidad / Valor unitario', 'Define unidades cobrables y precio por unidad.', 'Importes en COP; comprueba separadores y subtotal.'),
+        ('Descuento comercial', 'Aplica uno de los porcentajes disponibles (0, 10, 15 o 20 %).', 'Revisa el efecto en el total.'),
+        ('Viáticos de campo (COP)', 'Registra costos de desplazamiento cuando corresponda.', 'El total incorpora viáticos y descuento.'),
+        ('Anterior / Cancelar / Guardar como borrador / Enviar cotización', 'Retrocede, sale sin guardar, conserva una propuesta como borrador o genera y envía la propuesta.', 'Enviar puede producir un PDF y correo; revisa destinatario y estado de envío.'),
+        ('Revisar cambios de Recepción / versionar', 'Abre el aviso de diferencias de instrumentos de recepción para decidir qué cambios consolida en la cotización.', 'Confirma los sitios de calibración desde la cotización.'),
+        ('Catálogo de tarifas', 'Abre búsqueda de tarifas e historial.', 'La importación de tarifas inicia un proceso inmediatamente; no es una vista previa.'),
+        ('Tarifas: buscar, Magnitud y Tipo de servicio', 'Filtran el catálogo por instrumento/norma/magnitud, magnitud o acreditación.', 'Consulta.'),
+        ('Ver historial', 'Muestra los precios/vigencias anteriores de una tarifa.', 'Consulta; compara fechas antes de usarla.'),
+        ('Nuevo Ítem / Editar', 'Abre instrumento/magnitud, precio, fecha de inicio, fecha final opcional, norma/procedimiento y acreditación.', 'Crear/Guardar actualiza el catálogo y su historial.'),
+        ('Desactivar', 'Retira una tarifa de la oferta activa sin borrar el historial.', 'Cambia el estado de la tarifa.'),
+        ('Importar tarifas', 'Procesa el archivo/plantilla admitido y actualiza el catálogo según el resultado del importador.', 'La acción es inmediata y puede modificar varias tarifas; espera resultado y revisa filas/vigencias.'),
+    ],
+    '6. Seguimiento comercial': [
+        ('Buscar cotización en seguimiento…', 'Encuentra una cotización que requiere gestión comercial.', 'No modifica el registro.'),
+        ('Tarjeta de cotización', 'Muestra código, cliente, valor, fecha de envío/origen; selecciónala para ver el formulario y el historial.', 'Abrir la tarjeta no cambia el estado.'),
+        ('Tipo de gestión', 'Clasifica el contacto como llamada, correo, reunión u otro.', 'Elige una categoría antes de registrar.'),
+        ('Fecha de gestión', 'Registra cuándo ocurrió el contacto.', 'Usa la fecha efectiva.'),
+        ('Descripción de la gestión…', 'Describe lo conversado o la actividad; habilita el botón de registro cuando contiene texto.', 'Obligatoria para registrar.'),
+        ('Resultado (opcional)', 'Añade el resultado o acuerdo del contacto.', 'Opcional.'),
+        ('Registrar gestión', 'Guarda el nuevo evento manual en el historial.', 'No editar ni eliminar eventos automáticos del sistema.'),
+        ('Editar / Eliminar gestión manual', 'Corrige o quita una anotación creada por el usuario cuando la acción está disponible.', 'No aplica a eventos de sistema, que se identifican como solo lectura.'),
+    ],
+    '7. Recepción de equipos R-CM010': [
+        ('Cliente / Número de cotización / Año / Mes / fecha', 'Acotan el listado de recepciones; el número de cotización se relaciona con el cliente elegido.', 'Filtros de consulta.'),
+        ('Buscar', 'Busca registros de recepción por el texto indicado.', 'Consulta.'),
+        ('Agregar Recepción', 'Abre el formato R-CM010 vacío.', 'Guardar Formato crea el registro; salir con la flecha descarta el borrador.'),
+        ('Solicitante', 'Selecciona un cliente registrado en el alta inicial.', 'Después de crear, puede quedar bloqueado para conservar la relación con cotización/OT.'),
+        ('Nombre quién entrega / quién recibe / quién empaca', 'Identifica personas que entregan, registran la recepción y preparan el despacho.', 'En un alta nueva, “quién recibe” se propone desde la cuenta que guarda la recepción.'),
+        ('Cotización / Orden de Trabajo (asignación automática)', 'Muestra las relaciones que el sistema determina al guardar o aprobar el registro.', 'Campos bloqueados: no se escriben manualmente.'),
+        ('Sitio de calibración', 'Indica Laboratorio permanente, Instalaciones del cliente o Interno USC.', 'Debe concordar con el servicio aprobado.'),
+        ('Fecha de recepción / Fecha de salida', 'Registra ingreso y entrega del equipo.', 'Selecciona fecha; revisa que el acta muestre una fecha legible.'),
+        ('Añadir Instrumento', 'Agrega una fila con instrumento, servicio, técnico, marca, modelo, serial, inventario, resolución, sensor, IBC, estampilla y observaciones.', 'Quitar una fila está condicionado a estado de calibración/certificado.'),
+        ('Estado del IBC: E / T / D / A', 'Registra cada condición del instrumento en la recepción y salida mediante las opciones visibles.', 'Completa las condiciones requeridas; no dejes controles vacíos.'),
+        ('Accesorios e Inspección / Estado Bueno o Malo', 'Describe lo recibido y marca el estado físico.', 'Describe anomalías en Observaciones.'),
+        ('¿Pruebas a equipos de pesaje? / Técnicos asignados', 'Indica si aplica la prueba y refleja responsables asociados a la OT.', 'Los nombres se toman de la asignación; no sustituyas la fuente.'),
+        ('Nombre quién recibe el servicio', 'Identifica a la persona que recibe el servicio ya terminado.', 'Completa al cerrar la prestación.'),
+        ('Guardar Formato R-CM010 / Generar acta', 'Guarda los datos y genera el documento de recepción cuando esté completo.', 'No guarda si faltan validaciones obligatorias.'),
+    ],
+    '8. Importar OT': [
+        ('Flujo Estándar (Extraer Excel)', 'Lee los datos de la orden de un Excel de OT con formato reconocido.', 'Revisa la cotización detectada antes de procesar.'),
+        ('Flujo Inverso (Vincular Manual)', 'Permite vincular manualmente el Excel con una cotización existente.', 'Comprueba cliente y cotización seleccionados.'),
+        ('Adjunta OT Excel', 'Selecciona el archivo de orden en formato Excel admitido.', 'No cargues el mismo archivo dos veces mientras procesa.'),
+        ('Siguiente paso / Auto-detectar / Procesar', 'Lee, valida y envía la importación a procesamiento; presenta el resultado.', 'Procesar puede crear órdenes; revisa el resumen antes de confirmar.'),
+        ('Filtrar N° OT / Filtrar Cliente / fecha / Estado', 'Busca órdenes importadas por número, cliente, fecha o estado.', 'Solo consulta.'),
+        ('Ver', 'Abre el detalle de una OT importada.', 'No crea otra orden.'),
+    ],
+    '9. Órdenes de Trabajo': [
+        ('N° OT o cliente…', 'Busca órdenes por número o cliente.', 'Consulta.'),
+        ('Cliente / Número de cotización', 'Filtran conjuntamente el tablero; al elegir cliente, las cotizaciones se limitan a ese cliente.', 'Elimina/ajusta el filtro relacionado para ampliar resultados.'),
+        ('Tablero / Árbol / Lista', 'Cambia la presentación de órdenes entre columnas de estado, jerarquía y lista.', 'No cambia los registros.'),
+        ('Tarjeta de OT', 'Resume código, cliente, responsable, fecha, cantidad de equipos y estado.', 'Ábrela para ver el formulario R-CM05.'),
+        ('Habilitar campos / Bloquear Edición', 'Activa o bloquea la edición de los campos autorizados del formulario.', 'Solo modifica al pulsar Consolidar Orden R-CM05.'),
+        ('Datos para certificado', 'Incluye razón social, identificación, correo de certificados, fecha límite de facturación, dirección, ciudad y correo de factura.', 'Corrige los dos destinatarios en la OT antes de reintentar cada envío.'),
+        ('Información de instrumentos', 'Muestra tipo de servicio e instrumento; permite actualizar fabricante, modelo, serie, inventario, ubicación, puntos, unidad, intervalo, resolución, conformidad, EMP, especificación y regla de decisión.', 'No permite crear, eliminar o cambiar tipo de servicio, instrumento o ítem.'),
+        ('Información de calibración', 'Define sitio de calibración y datos de servicio en sitio cuando aplican.', 'Los controles se habilitan según tipo/sitio.'),
+        ('Información del solicitante', 'Incluye razón social, NIT, dirección, ciudad, contacto y teléfono vinculados.', 'Comprueba los valores maestros antes de consolidar.'),
+        ('No. OT / No. Cotización / Responsable / Fecha / Estado interno', 'Identifica la orden, propuesta, persona a cargo y fecha; el estado interno lo controla el sistema.', 'No cambies manualmente campos bloqueados.'),
+        ('Observaciones generales', 'Registra instrucciones o circunstancias para el servicio.', 'Guardar/consolidar envía las observaciones incluidas en el payload.'),
+        ('Asignación de técnicos / Guardar asignación', 'Vincula responsables a instrumentos de la OT.', 'Disponible según rol y estado; confirma que el nombre quede asociado.'),
+        ('Consolidar Orden R-CM05', 'Guarda la edición permitida y versiona la orden cuando corresponde.', 'Revisa campos y diferencias antes de guardar.'),
+    ],
+    '10. Calibración e informes': [
+        ('Total Asignados / Por Cargar / Devueltos / Procesados', 'Resume la carga de trabajo del técnico.', 'Solo consulta.'),
+        ('Buscar por OT… / Buscar por cliente…', 'Filtra los instrumentos asignados.', 'Consulta.'),
+        ('Tarjeta de instrumento / estampilla', 'Muestra OT, instrumento, cliente, estado de certificado y archivo cargado.', 'Abre solo el instrumento que corresponde.'),
+        ('Adjuntar PDF de certificado', 'Selecciona el informe de calibración del instrumento.', 'Se guarda como pendiente de revisión; revisa la OT y estampilla.'),
+        ('Observaciones/insumos de transporte', 'Registra información técnica complementaria si la pantalla la ofrece para el servicio.', 'Completa antes de cargar o enviar el informe.'),
+        ('Reemplazar documento', 'Sustituye el PDF cuando el revisor lo devuelve.', 'No altera un certificado aprobado o ya enviado.'),
+    ],
+    '11. Revisión de certificados': [
+        ('Pendientes de revisión', 'Cuenta los documentos que requieren una decisión del revisor.', 'Si marca cero, no hay aprobaciones/rechazos disponibles.'),
+        ('Tabla por OT / estampilla / instrumento / cliente / técnico / tipo / fecha', 'Identifica exactamente el PDF y responsable que se revisa.', 'Abre la fila correcta; no decidas solo por el número de OT.'),
+        ('Ver PDF / revisar', 'Abre el certificado para comparar instrumento, resultados, OT y tipo de acreditación.', 'Lectura antes de decidir.'),
+        ('Aprobar', 'Mueve el certificado al paso de firma/sellado.', 'Confirma que todos los datos y el PDF sean correctos.'),
+        ('Rechazar / motivo', 'Devuelve el certificado al técnico con una explicación.', 'El motivo concreto es obligatorio para corregir y reenviar.'),
+    ],
+    '12. Firma, sello y marca de agua': [
+        ('Firmar/Sellar certificado', 'Aplica el sello autorizado al certificado aprobado de acuerdo con su tipo de acreditación.', 'Director: acreditados; Coordinadora: no acreditados en permisos base.'),
+        ('Plantillas de documentos: Buscar plantilla / Recargar', 'Busca por nombre y descripción y vuelve a consultar el catálogo.', 'Recargar no crea una versión.'),
+        ('Editar Plantilla / Review / Historial', 'Abre el mapeo de campos, previsualiza la plantilla o consulta versiones publicadas.', 'Publicar cambios solo tras validar campos y documento resultante.'),
+        ('Crear Nueva Plantilla / Editar Mapeo y Sellos', 'Crea plantilla base o modifica posición del sello y marca de agua.', 'Comprobar acreditación, coordenadas y vista del PDF antes de publicar.'),
+    ],
+    '13. Entrega y envío': [
+        ('Buscar por cliente o cotización…', 'Filtra grupos completos listos para pago y despacho.', 'La bandeja solo muestra cotizaciones con certificados aprobados y pendientes de envío.'),
+        ('Cotización / OT Master / Cliente / Correo / Hijas / Fecha', 'Identifica el grupo, orden maestra, destino, órdenes asociadas y fecha.', 'Confirma el destinatario y los certificados antes de abrir el grupo.'),
+        ('Comprobante de pago', 'Adjunta evidencia requerida para habilitar el despacho.', 'Se habilita cuando todos los certificados están aprobados.'),
+        ('Marcar OT pagada', 'Registra el estado de pago del grupo.', 'Solo roles con permiso de pago.'),
+        ('Enviar certificados', 'Adjunta los certificados aprobados y los envía al correo de certificados configurado en OT.', 'El estado de envío es independiente del correo de factura.'),
+        ('Enviar factura / Reintentar', 'Envía el PDF de factura archivado al correo de facturación de OT o reintenta el envío pendiente.', 'Corrige el campo correspondiente en OT; no crea ni reemplaza el PDF al reintentar.'),
+        ('Vista previa', 'Permite revisar adjuntos antes del despacho.', 'La vista previa no envía el correo.'),
+    ],
+    '14. Reportes y consolidados': [
+        ('Desde / Hasta', 'Delimitan el periodo analizado.', 'Verifica el rango antes de exportar.'),
+        ('Tipo de servicio / Cliente / Técnico', 'Filtran tarjetas, gráficas e indicadores.', 'Los desplegables solo contienen opciones asociadas.'),
+        ('Exportar PDF / Exportar Excel', 'Generan el reporte del rango y filtros seleccionados.', 'Espera el indicador de progreso antes de repetir.'),
+        ('Búsqueda histórica: Cliente / Cotización / Orden OT', 'Encuentra certificados emitidos; al elegir un cliente se acotan cotizaciones y órdenes.', 'Filtros relacionados.'),
+        ('Ver PDF + trazabilidad', 'Abre certificado archivado y su historial.', 'Solo consulta.'),
+        ('Facturas archivadas: Cliente / Cotización / Orden OT / Número de factura', 'Busca una factura existente con filtros seleccionables relacionados.', 'No genera una factura nueva.'),
+        ('Descargar PDF', 'Descarga el documento de factura ya archivado.', 'Si no está listo, espera al worker; el botón muestra progreso durante descarga.'),
+    ],
+    '15. Administración del sistema': [
+        ('Gestión de usuarios: buscar por nombre/correo/rol', 'Filtra las cuentas registradas.', 'Consulta.'),
+        ('Nuevo usuario', 'Captura nombre, correo, rol y estado inicial.', 'El correo de credenciales depende del valor digitado; verifica antes de guardar.'),
+        ('Editar / Estado / Restablecer contraseña / Eliminar / Restaurar', 'Modifica datos, habilita/deshabilita, reinicia acceso o administra la baja y recuperación.', 'No elimines una cuenta para corregir un correo; edita el dato y revisa la entrega del mensaje.'),
+        ('Bitácora: Usuario/Nombre / Módulo / Rol / Fecha', 'Filtra eventos de auditoría por actor, módulo, rol y fecha.', 'La bitácora es inmutable: no hay editar ni borrar.'),
+        ('Exportar a Excel / Recargar / Cargar anteriores', 'Descarga la consulta actual, vuelve a pedir los datos o recupera páginas anteriores.', 'El filtro actual determina el resultado.'),
+        ('Plantillas: buscar / Recargar / Editar Plantilla / Review / Historial', 'Busca plantillas, inspecciona mapeo, previsualiza y revisa versiones.', 'Confirma que el listado termine de cargar antes de editar.'),
+        ('Sellos: Crear Nueva Plantilla / Editar Mapeo y Sellos', 'Administra base de sellos acreditados/no acreditados y coordenadas.', 'No cambies sello a mitad de un envío.'),
+        ('Parámetros: días de vencimiento, días a seguimiento, frecuencia y retención', 'Establecen vencimientos de cotizaciones y periodicidad/retención de respaldos.', 'Días y retención aceptan números; frecuencia se elige del selector.'),
+        ('Guardar parámetros', 'Guarda la configuración mostrada.', 'Vuelve a abrir la pestaña para confirmar los valores.'),
+    ],
+}
+
 for title, purpose, steps, roles, cautions in modules:
     h1(title)
     h2('Qué hace la pantalla')
     para(purpose)
     h2('Cómo completar la tarea')
     numbered(steps)
+    if title in controlos:
+        h2('Campos y botones: qué hace cada uno')
+        table(['Control', 'Para qué sirve', 'Resultado o límite'], controlos[title], [1.65, 2.7, 2.15], 8)
     h2('Qué puede hacer cada rol')
     bullets(roles)
     h2('Reglas y validaciones')
     bullets(cautions)
     figures = {
+        '3. Dashboard': [
+            (1, 'Panel principal, indicadores, alertas y actividad reciente', 'figura_19_dashboard_live.png', 'Captura del Director en la sesión de prueba; muestra indicadores, certificados pendientes, alertas y actividad. Los datos pueden variar por fecha y ambiente.'),
+        ],
         '4. Clientes y perfil del cliente': [
-            (1, 'Formulario de registro de cliente', 'figura_04_nuevo_cliente.png', 'Campos principales del formulario; los valores visibles son ejemplos.'),
-            (2, 'Acciones al final del formulario', 'figura_04b_acciones_cliente.png', 'Antes de crear, revisa la información y usa Cancelar si detectas un error.'),
+            (2, 'Formulario de registro de cliente', 'figura_04_nuevo_cliente.png', 'Campos principales del formulario; los valores visibles son ejemplos.'),
+            (3, 'Acciones al final del formulario', 'figura_04b_acciones_cliente.png', 'Antes de crear, revisa la información y usa Cancelar si detectas un error.'),
         ],
         '5. Cotizaciones y tarifas': [
-            (3, 'Inicio de una cotización', 'figura_05_nueva_cotizacion.png', 'Primero se busca y selecciona un cliente registrado.'),
-            (4, 'Catálogo de tarifas', 'figura_15_tarifas.png', 'El catálogo permite buscar por equipo, norma o magnitud, filtrar por magnitud y tipo de servicio, consultar historial y revisar precio, acreditación y estado. Importar tarifas inicia un procesamiento; no es una vista previa.'),
+            (4, 'Inicio de una cotización', 'figura_05_nueva_cotizacion.png', 'Primero se busca y selecciona un cliente registrado.'),
+            (5, 'Catálogo de tarifas', 'figura_15_tarifas.png', 'El catálogo permite buscar por equipo, norma o magnitud, filtrar por magnitud y tipo de servicio, consultar historial y revisar precio, acreditación y estado. Importar tarifas inicia un procesamiento; no es una vista previa.'),
         ],
-        '7. Recepción de equipos R-CM010': [(5, 'Filtros y acceso a recepción', 'figura_07_recepciones.png', 'Cliente y cotización se pueden combinar para acotar la lista; el ejemplo fue anonimizado.')],
-        '8. Importar OT': [(6, 'Flujo de importación de órdenes', 'figura_08_importar_ot.png', 'Selecciona el flujo, carga el archivo admitido y comprueba el resultado antes de continuar.')],
-        '9. Órdenes de Trabajo': [(7, 'Tablero de órdenes de trabajo', 'figura_09_ordenes_ot.png', 'La tarjeta permite revisar estado y abrir el detalle; los datos son ficticios.')],
-        '10. Calibración e informes': [(8, 'Vista de calibración e informes', 'figura_10_calibracion.png', 'Usa la orden asignada para registrar resultados y asociar documentos.')],
-        '14. Reportes y consolidados': [(9, 'Filtros e indicadores de reportes', 'figura_11_reportes.png', 'Las opciones disponibles dependen del rol y de los registros vinculados.')],
+        '6. Seguimiento comercial': [(6, 'Búsqueda de cotización en seguimiento', 'figura_20_seguimiento_live.png', 'La bandeja de prueba tiene una cotización disponible; los nombres y registros dependen del ambiente.')],
+        '7. Recepción de equipos R-CM010': [
+            (7, 'Filtros y acceso a recepción', 'figura_07_recepciones.png', 'Cliente y cotización se pueden combinar para acotar la lista; el ejemplo fue anonimizado.'),
+            (8, 'Formato R-CM010 para una recepción nueva', 'figura_23_recepcion_formulario_live.png', 'Captura en blanco: solicitante, sitio, fechas y estructura de instrumentos. No se guardó el formulario de prueba.'),
+        ],
+        '8. Importar OT': [(9, 'Flujo de importación de órdenes', 'figura_08_importar_ot.png', 'Selecciona el flujo, carga el archivo admitido y comprueba el resultado antes de continuar.')],
+        '9. Órdenes de Trabajo': [(10, 'Tablero de órdenes de trabajo', 'figura_09_ordenes_ot.png', 'La tarjeta permite revisar estado y abrir el detalle; los datos son ficticios.')],
+        '10. Calibración e informes': [(11, 'Vista de calibración e informes', 'figura_10_calibracion.png', 'Usa la orden asignada para registrar resultados y asociar documentos.')],
+        '11. Revisión de certificados': [(12, 'Bandeja de revisión de certificados', 'figura_21_revision_certificados_live.png', 'La sesión no tenía certificados pendientes; por ello no se pudo verificar una acción de aprobar o rechazar en vivo.')],
+        '13. Entrega y envío': [(13, 'Bandeja de entrega y envío', 'figura_22_entrega_envio_live.png', 'La sesión no tenía cotizaciones listas para despacho; el comprobante se habilita cuando todos los certificados están aprobados.')],
+        '14. Reportes y consolidados': [(14, 'Filtros e indicadores de reportes', 'figura_11_reportes.png', 'Las opciones disponibles dependen del rol y de los registros vinculados.')],
         '15. Administración del sistema': [
-            (10, 'Gestión de usuarios y navegación administrativa', 'figura_12_administracion.png', 'La gestión de usuarios permite buscar, iniciar la creación de una cuenta y reconocer los roles habilitados; los datos personales se reemplazaron por ejemplos.'),
-            (11, 'Bitácora de auditoría', 'figura_13_bitacora.png', 'La bitácora es de solo consulta. Se puede filtrar por usuario/nombre, módulo, rol y fecha, recargar, exportar a Excel y cargar registros anteriores.'),
-            (12, 'Parámetros del sistema', 'figura_14_parametros.png', 'Se muestran controles de vencimiento de cotizaciones y respaldo automático. Los valores visibles son los que aparecían en la sesión de captura; deben revisarse antes de cambiarlos.'),
-            (13, 'Plantillas de documentos', 'figura_16_plantillas.png', 'La pestaña permite buscar por nombre o descripción y recargar. En la captura no aparecían filas de plantillas; no se inventan resultados.'),
-            (14, 'Sellos y marca de agua', 'figura_17_sellos.png', 'El catálogo permite iniciar una plantilla y consultar los sellos registrados. Durante la captura el listado permaneció cargando.'),
+            (15, 'Gestión de usuarios y navegación administrativa', 'figura_12_administracion.png', 'La gestión de usuarios permite buscar, iniciar la creación de una cuenta y reconocer los roles habilitados; los datos personales se reemplazaron por ejemplos.'),
+            (16, 'Bitácora de auditoría', 'figura_13_bitacora.png', 'La bitácora es de solo consulta. Se puede filtrar por usuario/nombre, módulo, rol y fecha, recargar, exportar a Excel y cargar registros anteriores.'),
+            (17, 'Parámetros del sistema', 'figura_25_parametros_live.png', 'Captura en vivo de vencimientos de cotización y parámetros de respaldo. Los valores son de solo lectura en esta guía; no se modificaron.'),
+            (18, 'Plantillas de documentos', 'figura_24_plantillas_live.png', 'Captura en vivo del catálogo cargado, con búsqueda, recarga, edición, revisión e historial de plantillas R-CM010, R-CM005 y R-CM003.'),
+            (19, 'Sellos y marca de agua', 'figura_26_sellos_live.png', 'Captura en vivo de los sellos acreditado y no acreditado; cada tarjeta muestra estado del documento, cantidad de sellos/marcas y acciones de edición.'),
         ],
     }
     for number, caption, filename, note in figures.get(title, []):
         add_figure(number, caption, filename, note)
+    if title == '12. Firma, sello y marca de agua':
+        para('La revisión en vivo de esta sesión no tenía certificados pendientes, así que no fue posible validar botones de firma/sellado sobre un registro. La pantalla de configuración de sellos acreditado y no acreditado se documenta en la Figura 19; verifica el tipo y el PDF antes de aplicar una firma autorizada.')
     if title == '5. Cotizaciones y tarifas':
         h2('Pantallas dentro de Cotizaciones')
         table(['Pantalla', 'Para qué sirve', 'Acciones y precauciones'], [
@@ -277,7 +432,7 @@ for title, purpose, steps, roles, cautions in modules:
             ('Sello y marca de agua', 'Consultar el catálogo de sellos y plantillas base y configurar coordenadas de inserción en certificados.', 'Comprueba tipo de certificado, ubicación y marca de agua; no crees una plantilla duplicada para resolver una demora de carga.'),
             ('Parámetros del sistema', 'Definir plazos de vencimiento/seguimiento de cotizaciones y frecuencia/retención de respaldos.', 'Usa los campos numéricos y selector previsto, pulsa Guardar parámetros y verifica el valor al volver a abrir la pestaña.'),
         ], [1.45, 2.75, 2.7], 8)
-        para('En la sesión de revisión, la pestaña Plantillas mostró el buscador de nombre/descripción y el botón Recargar, sin filas cargadas. En Sellos y marca de agua apareció “Cargando sellos…”. Por eso el manual explica sus controles y propósito, pero no presenta registros o coordenadas que no llegaron a mostrarse.', italic=True)
+        para('En la revisión en vivo, Bitácora cargó registros y presentó filtros de usuario, módulo, rol y fecha, además de Exportar a Excel y Recargar. La bitácora es inmutable. La pestaña Plantillas presentó las plantillas R-CM010, R-CM005 y R-CM003, con acciones de edición, revisión e historial; el catálogo de sellos presentó los sellos acreditado/no acreditado. La disponibilidad de registros puede variar por ambiente y permiso.', italic=True)
 
 h1('16. Casos de uso paso a paso')
 h2('Caso 1. La cotización se genera, pero el correo no se envía')
@@ -338,7 +493,45 @@ table(['Estado o aviso', 'Qué significa', 'Qué hacer'], [
     ('PDF no disponible', 'La factura/OT aún no tiene documento archivado.', 'Espera la generación; después busca el documento archivado.'),
 ], [1.55, 2.25, 3.1], 8)
 
-h1('18. Recomendaciones para proteger la trazabilidad')
+h1('18. Matriz de acciones CRUD por módulo')
+para('La matriz identifica las acciones de crear, consultar, actualizar y eliminar según los permisos definidos por rol y los controles visibles en el código de las pantallas. “—” significa que la acción no está concedida en la configuración base. “Cond.” significa que depende del estado del registro o de una autorización adicional. Las acciones especiales (aprobar, firmar, enviar y exportar) se describen después de la matriz. No todos los módulos permiten eliminación: cuando el sistema no ofrece borrar, el registro conserva trazabilidad o se desactiva.', bold_lead='La matriz identifica las acciones de crear, consultar, actualizar y eliminar')
+para('Abreviaturas: C = crear; R = consultar; U = actualizar; D = eliminar. Roles: Dir. = Director Técnico; Sec. = Secretaría; Téc. = Técnico; Coord. = Coordinadora; GC = Gestor Comercial.')
+table(['Módulo / objeto', 'Dir.', 'Sec.', 'Téc.', 'Coord.', 'GC'], [
+    ('Dashboard e indicadores', 'R', 'R*', 'R*', 'R', 'R'),
+    ('Clientes', 'CRU; estado', 'CRU', '—', 'CRU', 'CRU; estado'),
+    ('Cotizaciones', 'CRU', 'CRU', '—', 'CRU', 'CRU'),
+    ('Catálogo e historial de tarifas', 'CRU', 'R*', '—', 'CRU', 'CRU'),
+    ('Seguimiento comercial', 'CRU; D*', 'CRU; D*', '—', 'CRU; D*', 'CRU; D*'),
+    ('Importación OT', 'C/R', 'C/R', '—', 'C/R', 'C/R'),
+    ('Recepciones e instrumentos', 'CRU*', 'CRU*', 'CRU*', 'CRU*', '—'),
+    ('Órdenes de trabajo', 'CRU*', 'CRU*', 'CRU*', 'CRU*', 'R; estado/asignar'),
+    ('Calibración e informes', 'CRU*', '—', 'CRU*', 'CRU*', '—'),
+    ('Revisión de certificados', 'R/U*', '—', '—', 'R/U*', '—'),
+    ('Firma y sellado', 'U*', '—', '—', 'U*', '—'),
+    ('Entrega y envío', 'CRU*', 'CRU*', 'R*', 'CRU*', 'R*'),
+    ('Reportes y documentos archivados', 'R; exportar', '—*', '—', 'R', 'R'),
+    ('Gestión de usuarios', 'CRU; baja/restaurar', '—', '—', '—', '—'),
+    ('Bitácora de auditoría', 'R', '—', '—', '—', '—'),
+    ('Plantillas de documentos', 'CRU*', '—', '—', 'CRU*', '—'),
+    ('Sellos y marca de agua', 'CRU*', '—', '—', '—', '—'),
+    ('Parámetros del sistema', 'RU', '—', '—', 'RU', '—'),
+], [2.45, .8, .8, .8, .8, .8], 8)
+bullets([
+    'La eliminación física no está disponible de forma general en clientes, cotizaciones, OT, recepciones, certificados, entregas, reportes ni bitácora. Los cambios de estado y las versiones conservan la trazabilidad.',
+    'Clientes: el Director y Gestor Comercial pueden activar/desactivar; Secretaría y Coordinadora pueden crear/consultar/editar, pero no cambiar el estado en la configuración base.',
+    'Tarifas: Secretaría puede consultar; Director, Coordinadora y Gestor Comercial administran el catálogo. El historial de tarifas se consulta para verificar vigencias.',
+    'Recepción: Gestor Comercial no tiene permiso. En los demás roles, quitar una fila de instrumento depende de que el certificado no esté aprobado y de que la calibración no haya iniciado.',
+    'OT: el permiso de edición no autoriza cambiar tipo de servicio, instrumento ni ítem, ni añadir o borrar instrumentos. El Gestor Comercial consulta, cambia estado y asigna técnico, pero no edita el contenido de la orden.',
+    'Calibración: Director, Técnico y Coordinadora adjuntan/reemplazan informes según estado. Una vez aprobado o enviado, el documento queda protegido.',
+    'Revisión: Director tiene permiso de aprobar/rechazar ambos tipos en el seed; Coordinadora solo los no acreditados. Aprobar/rechazar actualiza estado y no crea ni elimina el certificado.',
+    'Firma: Director puede firmar/sellar certificados acreditados; Coordinadora puede hacerlo para no acreditados. La configuración base no concede al Director firma de no acreditados.',
+    'Entrega: Técnico y Gestor Comercial tienen vista previa, sin marcar pago ni enviar lotes. Secretaría, Director y Coordinadora pueden completar envío y pago.',
+    'Reportes: Director, Coordinadora y Gestor Comercial consultan indicadores/consolidados; solo Director tiene exportación general de base de datos. Facturas archivadas se consultan según permiso de facturas y reglas del endpoint.',
+    'Administración: únicamente Director gestiona cuentas y bitácora. Coordinadora puede configurar plantillas y parámetros; los sellos quedan restringidos al permiso independiente de firma/configuración.',
+])
+para('Base de esta matriz: permisos por defecto del seed y controles de interfaz inspeccionados en el código. El rol efectivo de una cuenta puede haber sido personalizado por Administración; confirma el permiso y estado actual en la sesión antes de concluir que una acción está habilitada.', italic=True)
+
+h1('19. Recomendaciones para proteger la trazabilidad')
 bullets([
     'Busca por código de cliente, cotización u OT antes de crear un registro nuevo.',
     'Revisa el correo y el archivo adjunto antes de enviar.',

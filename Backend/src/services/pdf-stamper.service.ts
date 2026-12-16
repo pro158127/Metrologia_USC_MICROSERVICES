@@ -89,6 +89,12 @@ export async function composeCertificate(params: ComposeParams): Promise<Compose
   if (!documentBytes) {
     throw new AppError(400, 'Falta el documento de prueba (certificado) para estampar.');
   }
+  const area = layout.documentArea;
+  if (!area || ![area.x, area.y, area.width, area.height].every(Number.isFinite) ||
+      area.x < 0 || area.y < 0 || area.width <= 0 || area.height <= 0 ||
+      area.x + area.width > 100 || area.y + area.height > 100) {
+    throw new AppError(400, 'El área del documento debe estar dentro de la página de la plantilla.');
+  }
 
   // 1. CARGA DIRECTA (Fondo intacto)
   const outDoc = await loadTemplateAsPdf(templateBytes);
@@ -147,12 +153,18 @@ export async function composeCertificate(params: ComposeParams): Promise<Compose
       const offsetX = docBox.x + (docBox.width - drawW) / 2;
       const offsetY = docBox.y + docBox.height - drawH; 
 
+      // El área mapeada está reservada al contenido técnico. Los elementos
+      // de la plantilla fuera de esa área se conservan intactos.
+      outPage.drawRectangle({
+        x: docBox.x, y: docBox.y, width: docBox.width, height: docBox.height,
+        color: rgb(1, 1, 1),
+      });
       outPage.drawPage(embeddedDocument, {
         x: offsetX,
         y: offsetY,
         width: drawW,
         height: drawH,
-        opacity: clamp(layout.documentOpacity ?? 0.88, 0.1, 1),
+        opacity: clamp(layout.documentOpacity ?? 1, 0.1, 1),
       });
     }
 

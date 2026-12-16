@@ -2,12 +2,13 @@ import { Prisma } from '@prisma/client';
 
 type Tx = Prisma.TransactionClient;
 
-/** True only when every current OT has paid, sent certificates and completed receipts. */
-export async function cotizacionListaParaSeguimiento(tx: Tx, idCotizacion: number): Promise<boolean> {
+/** Devuelve las condiciones pendientes de cada OT operativa. */
+export async function pendientesSeguimiento(tx: Tx, idCotizacion: number): Promise<string[]> {
   const ots = await tx.ordenes_trabajo.findMany({
     where: { ID_COTIZACION_FK: idCotizacion, VIGENTE: true },
     select: {
       ID_ORDEN_TRABAJO: true,
+      CODIGO_OT: true,
       ID_OT_PADRE_FK: true,
       estado: true,
       estado_pago: true,
@@ -20,12 +21,20 @@ export async function cotizacionListaParaSeguimiento(tx: Tx, idCotizacion: numbe
 
   const maestras = new Set(ots.map((ot) => ot.ID_OT_PADRE_FK));
   const operativas = ots.filter((ot) => !maestras.has(ot.ID_ORDEN_TRABAJO));
-  return operativas.length > 0 && operativas.every((ot) =>
-    ot.estado === 'Certificado_enviado' &&
-    ot.estado_pago === 'PAGADO' &&
-    ot.recepciones_equipo.length > 0 &&
-    ot.recepciones_equipo.every((recepcion) => recepcion.ESTADO === 'ENTREGADO')
-  );
+  if (!operativas.length) return ['No hay órdenes de trabajo operativas vigentes.'];
+  return operativas.flatMap((ot) => {
+    const faltan = [
+      ot.estado !== 'Certificado_enviado' ? 'enviar los certificados' : null,
+      ot.estado_pago !== 'PAGADO' ? 'registrar el pago' : null,
+      !ot.recepciones_equipo.length ? 'crear la recepción' :
+        ot.recepciones_equipo.some((r) => r.ESTADO !== 'ENTREGADO') ? 'completar la entrega de la recepción' : null,
+    ].filter(Boolean);
+    return faltan.length ? [`${ot.CODIGO_OT}: ${faltan.join(', ')}.`] : [];
+  });
+}
+
+export async function cotizacionListaParaSeguimiento(tx: Tx, idCotizacion: number): Promise<boolean> {
+  return (await pendientesSeguimiento(tx, idCotizacion)).length === 0;
 }
 
 /** Completes the approved quote's commercial handoff once all delivery conditions hold. */

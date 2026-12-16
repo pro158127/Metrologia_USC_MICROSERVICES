@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { s3Client, BUCKET_NAME, streamToBuffer } from '../lib/s3Client.js';
 import { AppError } from '../lib/errors.js';
+import { autorizarDocumento } from '../services/documento-acceso.service.js';
 
 const fileIdParamSchema = z.object({
   fileId: z.string().min(1).max(1024),
@@ -19,6 +20,7 @@ export default async function excelFileRoutes(fastify: FastifyInstance) {
     { preHandler: [fastify.authenticate], schema: { params: fileIdParamSchema } },
     async (request, reply) => {
       const fileId = request.params.fileId;
+      await autorizarDocumento(fastify.prisma, request, fileId);
 
       try {
         const command = new GetObjectCommand({ Bucket: BUCKET_NAME, Key: fileId });

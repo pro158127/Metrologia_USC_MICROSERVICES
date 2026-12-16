@@ -73,6 +73,7 @@ export interface StampPdfJobData {
   selloId: number;
   tempInputKey: string;
   outputDocumentName: string;
+  usuarioId: number;
 }
 
 export function getStampPdfQueue(): Queue {
@@ -171,6 +172,8 @@ export interface TarifasJobData {
   rutaUrl: string;
   fileName?: string;
   mapeoConfig: object;
+  /** IP de origen recuperada en la acción de servidor; opcional en jobs antiguos. */
+  clientIp?: string;
 }
 
 export function getTarifasQueue(): Queue {
@@ -237,7 +240,8 @@ export type EmailTemplateType =
   | 'restablecer_contrasena'
   | 'codigo_recuperacion'
   | 'cambio_contrasena'
-  | 'pago_registrado';
+  | 'pago_registrado'
+  | 'rechazo_no_calibrable';
 
 // 2. Interfaz estricta para el trabajo de BullMQ
 export interface EmailJobData {
@@ -245,7 +249,7 @@ export interface EmailJobData {
   subject: string;                 // Asunto del correo
   template_type: EmailTemplateType;// Tipo de HTML a renderizar
   context_data: Record<string, any>; // Variables para inyectar en el HTML (ej: { nombre: "Juan", total: 1500 })
-  minio_links?: string[];          // URLs prefirmadas de S3/MinIO (Opcional)
+  minio_links?: string[];          // Nombre heredado: keys S3-compatible adjuntas al correo.
   id_registro?: number;            // Para trazabilidad en tu BD
   tipo_entry?: 'test' | 'prod';    // Útil si quieres omitir envíos reales en dev
   notificar_usuario_id?: number | null;
@@ -264,6 +268,7 @@ export interface ImportarOTEPayload {
   idUsuario: number;
   id_job: string;           // ID de la tabla Quote para hacer polling
   tipoFlujo?: 'estandar' | 'inverso';
+  clientIp?: string;
 }
 
 // 3. Singleton para la cola de correos

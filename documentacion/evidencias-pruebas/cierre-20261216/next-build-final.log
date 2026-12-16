@@ -1,0 +1,39 @@
+PDF.js worker preparado para servir desde la misma aplicación.
+▲ Next.js 16.5.1 (webpack)
+✓ Running next.config.js took 106ms
+⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+- Experiments (use with caution):
+  ⨯ agentUpgrade
+  · optimizePackageImports
+  · serverActions
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 73s
+  Running TypeScript ...
+  Finished TypeScript in 22.6s ...
+  Collecting page data using 1 worker ...
+  Generating static pages using 1 worker (0/7) ...
+  Generating static pages using 1 worker (1/7) 
+  Generating static pages using 1 worker (3/7) 
+  Generating static pages using 1 worker (5/7) 
+✓ Generating static pages using 1 worker (7/7) in 671ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /api/administracion/setplantillas/Import_snap
+├ ƒ /api/auth/[...nextauth]
+├ ƒ /api/bitacora/exportar
+├ ƒ /api/documentos/stream
+├ ƒ /api/reportes/[jobId]/download
+├ ƒ /api/reportes/facturas/[numeroFactura]/download
+├ ƒ /dashboard
+└ ƒ /Login
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+

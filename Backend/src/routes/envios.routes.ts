@@ -6,15 +6,16 @@ import { PDFDocument } from 'pdf-lib';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
-import { deleteObject, uploadBuffer } from '../lib/minioClient.js';
+import { deleteObject, uploadBuffer } from '../lib/objectStorageClient.js';
 import { esPdfSelladoVigente } from '../services/documento-generado.service.js';
-import { correoValido, enviarCorreoYEsperar } from '../services/email-delivery.service.js';
+import { adjuntosPaqueteCertificados, correoValido, enviarCorreoYEsperar } from '../services/email-delivery.service.js';
 import { transicionarOT, evaluarTransicionesOT, vincularUnidadRecepcion } from '../services/ot-fsm.service.js';
 import { registrarBitacora } from '../services/bitacora.service.js';
 import { assertAnyPermission } from '../lib/permissions.js';
 import { pendientesEntregaSalida } from '../services/recepcion-entrega.service.js';
 import { cerrarSeguimientoSiCompleto } from '../services/seguimiento-cierre.service.js';
 import type { EmailJobData } from '../lib/queue/queue.js';
+import { FORMATOS_DOCUMENTO, validarArchivo } from '../lib/validar-archivo.js';
 
 const otParamsSchema = z.object({ id: z.coerce.number() });
 const envioBodySchema = z.object({
@@ -36,7 +37,8 @@ async function resolverFacturaParaEnvio(
   tx: Prisma.TransactionClient,
   cotizacion: { ID_COTIZACION: number; CODIGO_COTIZACION: string; ID_CLIENTE_FK: number | null; MONTO_TOTAL: Prisma.Decimal | null } | null,
   idOrdenTrabajo: number,
-): Promise<{ ruta: string; id: number; numero: string; fecha: Date; estado: string; valor: string } | null> {
+): Promise<{ ruta: string; id: number; numero: string; fecha: Date; estado: string; valor: string;
+  lineasNoFacturadas: { instrumento: string; motivo: string }[] } | null> {
   const factura = cotizacion ? await registrarFacturaPago(tx, {
     idCotizacion: cotizacion.ID_COTIZACION,
     codigoCotizacion: cotizacion.CODIGO_COTIZACION,
@@ -58,6 +60,19 @@ async function resolverFacturaParaEnvio(
   if (!pdf?.RUTA_URL || pdf.MIME_TYPE !== 'application/pdf') {
     throw new AppError(409, 'El documento vinculado a la factura debe ser un PDF para adjuntarlo al envío.');
   }
+  const recepcionesConNoCalibrables = cotizacion ? await tx.recepciones_equipo.findMany({
+    // Incluir grupos cerrados: cuando ninguno de sus instrumentos es calibrable
+    // el grupo se desactiva, pero sus motivos deben seguir en factura/correo.
+    where: { ID_COTIZACION_FK: cotizacion.ID_COTIZACION },
+    orderBy: [{ VERSION: 'desc' }, { ID_RECEPCION: 'desc' }],
+    select: { ID_RECEPCION: true, VERSION: true, recepcion_equipo_detalles: {
+      where: { ESTADO_CALIBRACION: 'NO_CALIBRABLE' },
+      select: { ID_UNIDAD_FK: true, INSTRUMENTO: true, SERIE: true, CODIGO_INVENTARIO: true, MOTIVO_NO_CALIBRABLE: true },
+    } },
+  }) : [];
+  const noCalibrables = deduplicarNoCalibrables(recepcionesConNoCalibrables.flatMap((recepcion) =>
+    recepcion.recepcion_equipo_detalles,
+  ));
   return {
     ruta: pdf.RUTA_URL,
     id: factura.ID_FACTURA,
@@ -65,7 +80,39 @@ async function resolverFacturaParaEnvio(
     fecha: factura.FECHA,
     estado: factura.ESTADO,
     valor: factura.VALOR.toString(),
+    lineasNoFacturadas: noCalibrables,
   };
+}
+
+async function cargarInstrumentosNoCalibrables(
+  tx: Prisma.TransactionClient,
+  idCotizacion: number | null | undefined,
+): Promise<{ instrumento: string; motivo: string }[]> {
+  if (!idCotizacion) return [];
+  const recepciones = await tx.recepciones_equipo.findMany({
+    // Los grupos heterogéneos cerrados también contienen instrumentos
+    // retirados por no calibrables y deben informarse al enviar certificados.
+    where: { ID_COTIZACION_FK: idCotizacion },
+    orderBy: [{ VERSION: 'desc' }, { ID_RECEPCION: 'desc' }],
+    select: { ID_RECEPCION: true, VERSION: true, recepcion_equipo_detalles: {
+      where: { ESTADO_CALIBRACION: 'NO_CALIBRABLE' },
+      select: { ID_UNIDAD_FK: true, INSTRUMENTO: true, SERIE: true, CODIGO_INVENTARIO: true, MOTIVO_NO_CALIBRABLE: true },
+    } },
+  });
+  return deduplicarNoCalibrables(recepciones.flatMap((recepcion) => recepcion.recepcion_equipo_detalles));
+}
+
+function deduplicarNoCalibrables(
+  detalles: { ID_UNIDAD_FK: string | null; INSTRUMENTO: string; SERIE: string | null;
+    CODIGO_INVENTARIO: string | null; MOTIVO_NO_CALIBRABLE: string | null }[],
+): { instrumento: string; motivo: string }[] {
+  const vistos = new Set<string>();
+  return detalles.flatMap((detalle) => {
+    const clave = detalle.ID_UNIDAD_FK ?? [detalle.INSTRUMENTO, detalle.SERIE ?? '', detalle.CODIGO_INVENTARIO ?? ''].join('|');
+    if (vistos.has(clave)) return [];
+    vistos.add(clave);
+    return [{ instrumento: detalle.INSTRUMENTO, motivo: detalle.MOTIVO_NO_CALIBRABLE ?? 'Motivo no registrado' }];
+  });
 }
 
 function crearEmailFactura(datos: {
@@ -86,6 +133,7 @@ function crearEmailFactura(datos: {
       numeroOT: datos.numeroOT,
       numeroCotizacion: datos.numeroCotizacion,
       valorFactura: valor,
+      lineasNoFacturadas: datos.factura.lineasNoFacturadas,
     },
     minio_links: [datos.factura.ruta],
     id_registro: datos.factura.id,
@@ -474,6 +522,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
 
       const mime: string = data.mimetype;
       let buffer: Buffer = await data.toBuffer();
+      await validarArchivo(buffer, mime, data.filename, FORMATOS_DOCUMENTO);
       const huellaComprobante = createHash('sha256').update(buffer).digest('hex');
 
       const esImagen = mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/jpg';
@@ -636,10 +685,12 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
         const facturaEnvio = await resolverFacturaParaEnvio(tx, ot.cotizaciones, idOT);
         if (!facturaEnvio) return { facturaPendiente: true } as const;
 
-        const links = [
-          ...certificados.map((c) => c.rutaUrl).filter((v): v is string => !!v),
-          ...comprobantes.map((c) => c.RUTA_URL),
-        ];
+        const links = adjuntosPaqueteCertificados(
+          certificados.map((c) => c.rutaUrl),
+          comprobantes.map((c) => c.RUTA_URL),
+          facturaEnvio.ruta,
+        );
+        const instrumentosNoCalibrables = await cargarInstrumentosNoCalibrables(tx, ot.ID_COTIZACION_FK);
 
         const emailData = {
           to: destino,
@@ -656,6 +707,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
               instrumento: c.instrumento,
               estampilla: c.estampilla ?? '—',
             })),
+            instrumentosNoCalibrables,
           },
           minio_links: links,
           id_registro: idOT,
@@ -807,6 +859,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
 
       const mime: string = data.mimetype;
       let buffer: Buffer = await data.toBuffer();
+      await validarArchivo(buffer, mime, data.filename, FORMATOS_DOCUMENTO);
 
       const esImagen = mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/jpg';
       if (esImagen) {
@@ -922,10 +975,12 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
         const facturaEnvio = await resolverFacturaParaEnvio(tx, cotizacion, master?.ID_ORDEN_TRABAJO ?? hijas[0].ID_ORDEN_TRABAJO);
         if (!facturaEnvio) return { facturaPendiente: true } as const;
 
-        const links = [
-          ...certificados.map((c) => c.rutaUrl).filter((v): v is string => !!v),
-          ...comprobantes.map((c) => c.RUTA_URL),
-        ];
+        const links = adjuntosPaqueteCertificados(
+          certificados.map((c) => c.rutaUrl),
+          comprobantes.map((c) => c.RUTA_URL),
+          facturaEnvio.ruta,
+        );
+        const instrumentosNoCalibrables = await cargarInstrumentosNoCalibrables(tx, cotizacion?.ID_COTIZACION);
 
         const emailData = {
           to: destino,
@@ -943,6 +998,7 @@ export default async function enviosRoutes(fastify: FastifyInstance) {
               instrumento: c.instrumento,
               estampilla: c.estampilla ?? '—',
             })),
+            instrumentosNoCalibrables,
           },
           minio_links: links,
           id_registro: idCotizacion,

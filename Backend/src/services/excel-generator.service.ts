@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import type { PrismaClient } from '@prisma/client';
 import { AppError } from '../lib/errors.js';
-import { getObjectBuffer } from '../lib/minioClient.js';
+import { getObjectBuffer } from '../lib/objectStorageClient.js';
 import { mappingConfigSchema } from '../routes/plantillas-generacion.schemas.js';
 import { resolverPlantillaOperativa } from './plantillas-readiness.service.js';
 import { hidratarFormatoOperativo } from './render-documento-operativo.service.js';
@@ -63,7 +63,7 @@ async function resolverRegistro(prisma: PrismaClient, tipo: TipoDocumentoExcel, 
   return prisma.recepciones_equipo.findUnique({
     where: { ID_RECEPCION: id },
     include: {
-      recepcion_equipo_detalles: { where: { OR: [{ activacion: true }, { activacion: null }] }, orderBy: { ITEM: 'asc' } },
+      recepcion_equipo_detalles: { where: { OR: [{ activacion: true }, { activacion: null }, { ESTADO_CALIBRACION: 'NO_CALIBRABLE' }] }, orderBy: { ITEM: 'asc' } },
       cotizaciones: true,
       ordenes_trabajo: {
         include: {

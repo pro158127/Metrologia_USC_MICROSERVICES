@@ -1,0 +1,21 @@
+# Sobrecapa optativa para una prueba SMTP real hacia un buzón Gmail controlado.
+# Usar solo con --env-file Frontend/.env y un alias QA del mismo buzón.
+# No altera el servicio/API ni la composición normal de QA.
+services:
+  worker_datos:
+    environment:
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST requerido para prueba de buzón controlado}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:?SMTP_USER requerido para prueba de buzón controlado}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?SMTP_PASSWORD requerido para prueba de buzón controlado}
+      OUTLOOK_USER: ""
+      OUTLOOK_APP_PASSWORD: ""
+
+  imap_mail_check:
+    environment:
+      IMAP_HOST: imap.gmail.com
+      IMAP_PORT: "993"
+      IMAP_USER: ${SMTP_USER:?SMTP_USER requerido para lectura IMAP controlada}
+      IMAP_PASSWORD: ${SMTP_PASSWORD:?SMTP_PASSWORD requerido para lectura IMAP controlada}
+      IMAP_SUBJECT_CONTAINS: ${QA_IMAP_SUBJECT_CONTAINS:-}
+      IMAP_TO_CONTAINS: ${QA_IMAP_TO_CONTAINS:-}

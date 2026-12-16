@@ -1,0 +1,68 @@
+# Aislamiento para aceptación local. No cambiar comportamiento del producto.
+# Mantiene el código montado en solo lectura, usa módulos/datos Docker nuevos,
+# apunta a PostgreSQL local y neutraliza SMTP para no enviar correos reales.
+services:
+  minio:
+    volumes:
+      - qa_minio_data:/data
+
+  backend:
+    image: metrologia_usc_nexjs_backend:latest
+    working_dir: /workspace/Backend
+    command: >
+      sh -c "./node_modules/.bin/prisma db push --skip-generate &&
+             ./node_modules/.bin/tsx prisma/seed.ts &&
+             ./node_modules/.bin/tsx watch src/server.ts"
+    volumes:
+      - ./:/workspace:ro
+      - ./Backend/node_modules:/workspace/Backend/node_modules:ro
+    environment: &qa-environment
+      DATABASE_URL_AWS: ""
+      DB_ENV: local
+      AUTH_SECRET: qa-only-not-for-deployment-2026-12-09-use-a-new-random-secret
+      MINIO_PUBLIC_ENDPOINT: http://localhost:9000
+      FRONTEND_URL: http://localhost:3000
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1"
+      SMTP_USER: qa-disabled@example.invalid
+      SMTP_PASSWORD: ""
+      OUTLOOK_USER: ""
+      OUTLOOK_APP_PASSWORD: ""
+
+  worker_documentos:
+    image: metrologia_usc_nexjs_backend:latest
+    volumes:
+      - ./:/workspace:ro
+      - ./Backend/node_modules:/workspace/Backend/node_modules:ro
+    environment: *qa-environment
+
+  worker_datos:
+    image: metrologia_usc_nexjs_backend:latest
+    volumes:
+      - ./:/workspace:ro
+      - ./Backend/node_modules:/workspace/Backend/node_modules:ro
+    environment: *qa-environment
+
+  worker_cron:
+    image: metrologia_usc_nexjs_backend:latest
+    volumes:
+      - ./:/workspace:ro
+      - ./Backend/node_modules:/workspace/Backend/node_modules:ro
+    environment: *qa-environment
+
+  frontend:
+    image: metrologia_usc_nexjs_frontend:latest
+    volumes:
+      - ./:/workspace:ro
+      - ./Frontend/node_modules:/workspace/Frontend/node_modules:ro
+      - /workspace/Frontend/.next
+    environment:
+      AUTH_SECRET: qa-only-not-for-deployment-2026-12-09-use-a-new-random-secret
+      NEXTAUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:3000
+      NEXT_PUBLIC_SOCKET_URL: http://localhost:3000
+      NEXT_PUBLIC_MINIO_URL: http://localhost:9000
+    command: sh -c "cd /workspace/Frontend && ./node_modules/.bin/next dev -H 0.0.0.0"
+
+volumes:
+  qa_minio_data:

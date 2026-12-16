@@ -45,7 +45,7 @@ IMPLEMENTADO:
 - [RBAC] permisos por rol en PERMISOS_JSON (JSON). Verificados explícitamente en rutas:
   audit.routes.ts:50 (consultar_bitacora_auditoria), envios.routes.ts:14-22 (entrega_y_envio).
 - [RUTA INTERNA] /api/internal/emitir-socket protegida con header x-worker-secret
-  hardcodeado "SecretoInternoDocker123" (internal.route.ts:34-38).
+  hardcodeado "[REDACTADO]" (internal.route.ts:34-38).
 - [SOFT DELETE] usuarios con flag `elminado` (no borrado físico).
 - [SEED] trigger PL/pgSQL notify_cambio_tablas() filtra columnas gigantes (JSON) para no
   exceder 8 KB de payload NOTIFY (seed.ts:369-406).
@@ -56,13 +56,13 @@ NO IMPLEMENTADO / BRECHAS (riesgos detectados en código):
 - SIN protección CSRF.
 - CORS `origin: true` => cualquier dominio puede llamar la API.
 - SECRETS EN TEXTO PLANO y commiteados: docker-compose.yml + .env contienen
-  DATABASE_URL_AWS con user/pass, MINIO access/secret, OUTLOOK_APP_PASSWORD, AUTH_SECRET "dev_secret_local_metrologia".
+  DATABASE_URL_AWS con user/pass, MINIO access/secret, OUTLOOK_APP_PASSWORD, AUTH_SECRET "[REDACTADO]".
 - postgrest-listener.ts:7 hardcodea cadena de conexión Postgres (ignora env).
 - SSL `rejectUnauthorized: false` para BD de producción (postgrest-listener.ts:18 y server.ts frontend).
 - Seed con hash argon2i débil; contraseñas temporales con Math.random() (PRNG no seguro)
   (usuarios.routes.ts:32-41) y sin política de complejidad/cambio obligatorio.
 - Redis sin contraseña (REDIS_URL redis://redis_cache:6379).
-- Postgres expuesto en 5432 con password "password123"; Redis en 6379; MinIO en 9000/9001
+- Postgres expuesto en 5432 con password "[REDACTADO]"; Redis en 6379; MinIO en 9000/9001
   públicos (docker-compose ports:). Nginx solo escucha puerto 80 (sin TLS propio).
 - Socket.IO: CORS `origin: true`; los clientes se unen a salas `user_room_<id>` pasando userId
   como query param SIN verificación de token (frontend/server.ts:33-52 y postgrest-listener.ts).

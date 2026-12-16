@@ -1,4 +1,5 @@
-# 1. Definimos el "Manual Maestro" en la raíz (fuera de 'services')
+# Entorno local de desarrollo. Para el VPS use docker-compose.server.yml.
+# Las claves de correo se cargan desde .env.smtp (archivo local ignorado por Git).
 x-backend-env: &backend-env
   CI: "true"
   PORT: 3001
@@ -7,24 +8,16 @@ x-backend-env: &backend-env
   AUTH_SECRET: "${AUTH_SECRET:?Define AUTH_SECRET en el archivo .env}"
   INTERNAL_API_SECRET: "${INTERNAL_API_SECRET:?Define INTERNAL_API_SECRET en el archivo .env}"
   CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
-  SMTP_HOST: "${SMTP_HOST:-smtp.office365.com}"
-  SMTP_PORT: "${SMTP_PORT:-587}"
-  SMTP_USER: "${SMTP_USER:-}"
-  SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
-  SMTP_FROM: "${SMTP_FROM:-}"
-  # La conexión AWS es opcional en el entorno local; DB_ENV decide cuál usar.
   DATABASE_URL_AWS: "${DATABASE_URL_AWS:-}"
   REDIS_URL: "redis://redis_cache:6379"
-  MINIO_ENDPOINT: "http://minio-storage:9000" # Para subir archivos por red interna
-  # 🔥 ACTUALIZADO: El host público para descargas ahora es directo al 9000
-  MINIO_PUBLIC_ENDPOINT: "${PUBLIC_TUNNEL_URL:-http://localhost:3000}"
-  MINIO_PORT: 9000
-  MINIO_USE_SSL: "false"
-  MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:?Define MINIO_ACCESS_KEY en el archivo .env}"
-  MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?Define MINIO_SECRET_KEY en el archivo .env}"
-  MINIO_BUCKET_NAME: "documentos-metrologia"
-  MINIO_BUCKET_BACKUP: "backups-postgres"
-  MINIO_BUCKET_BACKUP_MINIO: "backups-minio"
+  OBJECT_STORAGE_ENDPOINT: "http://seaweedfs:8333"
+  OBJECT_STORAGE_PUBLIC_ENDPOINT: "${OBJECT_STORAGE_PUBLIC_ENDPOINT:-${PUBLIC_TUNNEL_URL:-http://localhost:3000}}"
+  OBJECT_STORAGE_REGION: "${OBJECT_STORAGE_REGION:-us-east-1}"
+  OBJECT_STORAGE_ACCESS_KEY: "${OBJECT_STORAGE_ACCESS_KEY:?Define OBJECT_STORAGE_ACCESS_KEY en el archivo .env}"
+  OBJECT_STORAGE_SECRET_KEY: "${OBJECT_STORAGE_SECRET_KEY:?Define OBJECT_STORAGE_SECRET_KEY en el archivo .env}"
+  OBJECT_STORAGE_BUCKET_NAME: "${OBJECT_STORAGE_BUCKET_NAME:-documentos-metrologia}"
+  OBJECT_STORAGE_BUCKET_BACKUP_DB: "${OBJECT_STORAGE_BUCKET_BACKUP_DB:-backups-postgres}"
+  OBJECT_STORAGE_BUCKET_BACKUP_FILES: "${OBJECT_STORAGE_BUCKET_BACKUP_FILES:-backups-archivos}"
   FRONTEND_URL: "${FRONTEND_URL:-http://localhost:3000}"
 
 services:
@@ -37,7 +30,7 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en el archivo .env}"
       POSTGRES_DB: metrologia_db
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -54,7 +47,7 @@ services:
     restart: always
     command: ["redis-server", "--save", "60 1", "--appendonly", "${REDIS_APPENDONLY:-no}", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -65,25 +58,24 @@ services:
       timeout: 3s
       retries: 5
 
-  minio:
-    image: minio/minio:latest
-    container_name: metrologia_storage
+  seaweedfs:
+    image: ghcr.io/chrislusf/seaweedfs:4.57
+    container_name: metrologia_seaweedfs
     restart: always
-    ports:
-      - "9000:9000"
-      - "9001:9001"
+    entrypoint: ["/bin/sh", "/opt/seaweedfs/start.sh"]
     environment:
-      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Define MINIO_ROOT_USER en el archivo .env}"
-      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Define MINIO_ROOT_PASSWORD en el archivo .env}"
-    command: server /data --console-address ":9001"
+      OBJECT_STORAGE_ACCESS_KEY: "${OBJECT_STORAGE_ACCESS_KEY:?Define OBJECT_STORAGE_ACCESS_KEY en el archivo .env}"
+      OBJECT_STORAGE_SECRET_KEY: "${OBJECT_STORAGE_SECRET_KEY:?Define OBJECT_STORAGE_SECRET_KEY en el archivo .env}"
+      OBJECT_STORAGE_BUCKET_NAME: "${OBJECT_STORAGE_BUCKET_NAME:-documentos-metrologia}"
+      OBJECT_STORAGE_BUCKET_BACKUP_DB: "${OBJECT_STORAGE_BUCKET_BACKUP_DB:-backups-postgres}"
+      OBJECT_STORAGE_BUCKET_BACKUP_FILES: "${OBJECT_STORAGE_BUCKET_BACKUP_FILES:-backups-archivos}"
     volumes:
-      - ./.docker-data/minio_storage:/data
+      - seaweedfs_data:/data
+      - ./infra/seaweedfs/start.sh:/opt/seaweedfs/start.sh:ro
+    expose:
+      - "8333"
     networks:
-      metrologia_net:
-        aliases:
-          - minio-storage
-
-  # 🔥 NUEVO: Script de auto-aprovisionamiento para el bucket
+      - metrologia_net
 
 
   nginx:
@@ -91,12 +83,13 @@ services:
     container_name: metrologia_gateway
     restart: always
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       - frontend
       - backend
+      - seaweedfs
     networks:
       - metrologia_net
 
@@ -109,30 +102,31 @@ services:
     restart: always
     expose:
       - "3001"
+    env_file:
+      - .env.smtp
     environment:
       <<: *backend-env
+      DIRECTOR_DEFAULT_PASSWORD: "${DIRECTOR_DEFAULT_PASSWORD:?Define DIRECTOR_DEFAULT_PASSWORD solo si se ejecuta el seed de desarrollo}"
     command: >
-      sh -c "cd /workspace &&
-             if [ ! -x node_modules/.bin/tsx ] || [ ! -x Frontend/node_modules/.bin/next ]; then
-               pnpm install --frozen-lockfile;
-             fi && cd Backend &&
-             pnpm exec prisma generate &&
-             pnpm dev"
-    volumes:
-      - ./:/workspace
-      - ./node_modules:/workspace/node_modules
-      - ./Backend/node_modules:/workspace/Backend/node_modules
-      - ./Frontend/node_modules:/workspace/Frontend/node_modules
+      sh -ec "cd /workspace && pnpm install --frozen-lockfile && cd Backend &&
+             ./node_modules/.bin/prisma generate &&
+             node scripts/bootstrap-database.mjs &&
+             ./node_modules/.bin/tsx watch src/server.ts"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 3s
-      retries: 12
-      start_period: 90s
+      retries: 30
+      start_period: 30s
+    volumes:
+      - ./:/workspace
+      - workspace_node_modules:/workspace/node_modules
+      - shared_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
     depends_on:
       - postgres_db
       - redis_cache
-      - minio
+      - seaweedfs
     networks:
       - metrologia_net
 
@@ -143,13 +137,15 @@ services:
     init: true
     stop_grace_period: 90s
     command: ["node", "--import", "tsx", "src/workers/documentos.worker.ts"]
+    env_file:
+      - .env.smtp
     environment:
       <<: *backend-env
     volumes:
       - ./:/workspace
-      - ./node_modules:/workspace/node_modules
-      - ./Backend/node_modules:/workspace/Backend/node_modules
-      - ./Frontend/node_modules:/workspace/Frontend/node_modules
+      - workspace_node_modules:/workspace/node_modules
+      - shared_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
     depends_on:
       backend:
         condition: service_healthy
@@ -164,6 +160,8 @@ services:
     init: true
     stop_grace_period: 90s
     command: ["node", "--import", "tsx", "src/workers/plantillas.worker.ts"]
+    env_file:
+      - .env.smtp
     restart: unless-stopped
     deploy:
       resources:
@@ -173,9 +171,9 @@ services:
       <<: *backend-env
     volumes:
       - ./:/workspace
-      - ./node_modules:/workspace/node_modules
-      - ./Backend/node_modules:/workspace/Backend/node_modules
-      - ./Frontend/node_modules:/workspace/Frontend/node_modules
+      - workspace_node_modules:/workspace/node_modules
+      - shared_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
     depends_on:
       backend:
         condition: service_healthy
@@ -190,14 +188,16 @@ services:
     init: true
     stop_grace_period: 90s
     command: ["node", "--import", "tsx", "src/workers/cron.worker.ts"]
+    env_file:
+      - .env.smtp
     restart: unless-stopped
     environment:
       <<: *backend-env
     volumes:
       - ./:/workspace
-      - ./node_modules:/workspace/node_modules
-      - ./Backend/node_modules:/workspace/Backend/node_modules
-      - ./Frontend/node_modules:/workspace/Frontend/node_modules
+      - workspace_node_modules:/workspace/node_modules
+      - shared_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
     depends_on:
       backend:
         condition: service_healthy
@@ -218,20 +218,19 @@ services:
     environment:
       CI: "true"
       AUTH_SECRET: "${AUTH_SECRET:?Define AUTH_SECRET en el archivo .env}"
-      DATABASE_URL_LOCAL: "${DATABASE_URL_LOCAL:?Define DATABASE_URL_LOCAL en el archivo .env}"
       AUTH_URL: "${AUTH_URL:-http://localhost:3000}"
-      BACKEND_INTERNAL_URL: "${BACKEND_INTERNAL_URL:-http://backend:3001}"
-      NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:3000}"
-      NEXT_PUBLIC_SOCKET_URL: "${NEXT_PUBLIC_SOCKET_URL:-http://localhost:3000}"
-      NEXT_PUBLIC_MINIO_URL: "${NEXT_PUBLIC_MINIO_URL:-http://localhost:3000}"
-    # Backend instala el workspace completo; evitar otra instalación en paralelo
-    # sobre los mismos volúmenes de dependencias.
-    command: sh -c "cd /workspace/Frontend && pnpm dev -H 0.0.0.0"
+      AUTH_TRUST_HOST: "true"
+      DATABASE_URL_LOCAL: "${DATABASE_URL_LOCAL:?Define DATABASE_URL_LOCAL en el archivo .env}"
+      BACKEND_INTERNAL_URL: "http://backend:3001"
+      NEXT_PUBLIC_API_URL: "${PUBLIC_TUNNEL_URL:-http://localhost:3000}"
+      NEXT_PUBLIC_SOCKET_URL: "${PUBLIC_TUNNEL_URL:-http://localhost:3000}"
+      NEXT_PUBLIC_OBJECT_STORAGE_URL: "${OBJECT_STORAGE_PUBLIC_ENDPOINT:-${PUBLIC_TUNNEL_URL:-http://localhost:3000}}"
+    command: sh -ec "cd /workspace/Frontend && node scripts/copy-pdf-worker.mjs && ./node_modules/.bin/next dev -H 0.0.0.0"
     volumes:
       - ./:/workspace
-      - ./node_modules:/workspace/node_modules
-      - ./Backend/node_modules:/workspace/Backend/node_modules
-      - ./Frontend/node_modules:/workspace/Frontend/node_modules
+      - workspace_node_modules:/workspace/node_modules
+      - shared_node_modules:/workspace/Backend/node_modules
+      - frontend_node_modules:/workspace/Frontend/node_modules
       - /workspace/Frontend/.next
     depends_on:
       backend:
@@ -239,28 +238,13 @@ services:
     networks:
       - metrologia_net
 
-  # Herramienta de aceptación de correo. imaplib pertenece a la biblioteca
-  # estándar de Python; este contenedor solo inspecciona el buzón de prueba.
-  imap_mail_check:
-    profiles: ["mail-test"]
-    build:
-      context: ./tests/imap-check
-      dockerfile: Dockerfile
-    environment:
-      IMAP_HOST: ${IMAP_HOST:-imap.gmail.com}
-      IMAP_PORT: ${IMAP_PORT:-993}
-      IMAP_USER: ${IMAP_USER:-}
-      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
-      IMAP_MAILBOX: ${IMAP_MAILBOX:-INBOX}
-      IMAP_SUBJECT_CONTAINS: ${IMAP_SUBJECT_CONTAINS:-}
-      IMAP_REQUIRED_ATTACHMENTS: ${IMAP_REQUIRED_ATTACHMENTS:-}
-      IMAP_TIMEOUT_SECONDS: ${IMAP_TIMEOUT_SECONDS:-90}
-      IMAP_POLL_SECONDS: ${IMAP_POLL_SECONDS:-5}
-    restart: "no"
-
 volumes:
   postgres_data:
   redis_data:
+  shared_node_modules:
+  workspace_node_modules:
+  frontend_node_modules:
+  seaweedfs_data:
 
 networks:
   metrologia_net:

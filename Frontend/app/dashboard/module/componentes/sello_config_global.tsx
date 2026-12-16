@@ -44,6 +44,61 @@ export interface ViewportTransform {
   translateY: number;
 }
 
+function ProtectedSealThumbnail({ seal }: { seal: SealConfig }) {
+  const [loaded, setLoaded] = useState<{ key: string; source: string } | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!seal.templatePdfKey) return;
+    let active = true;
+    void obtenerArchivoSelloSeguro(seal.templatePdfKey).then((result) => {
+      if (!active) return;
+      if (!result.success || !result.data?.base64) {
+        setFailedKey(seal.templatePdfKey!);
+        return;
+      }
+      setLoaded({ key: seal.templatePdfKey!, source: `data:${result.data.mime};base64,${result.data.base64}` });
+    }).catch(() => {
+      if (active) setFailedKey(seal.templatePdfKey!);
+    });
+    return () => { active = false; };
+  }, [seal.templatePdfKey]);
+
+  if (!seal.templatePdfKey) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center bg-slate-100 text-[10px] text-slate-500">
+        Sin plantilla cargada
+      </div>
+    );
+  }
+  if (failedKey === seal.templatePdfKey) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center bg-slate-100 p-3 text-center text-[10px] text-rose-700">
+        No se pudo cargar la plantilla protegida.
+      </div>
+    );
+  }
+  const source = loaded?.key === seal.templatePdfKey ? loaded.source : null;
+  if (!source) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center bg-slate-100 text-[10px] text-slate-500">
+        Cargando plantilla…
+      </div>
+    );
+  }
+
+  return seal.templatePdfKey.toLowerCase().match(/\.(jpg|jpeg|png)$/) ? (
+    <Image src={source} alt={seal.nombre} fill unoptimized sizes="(max-width: 640px) 100vw, 320px" className="object-contain" />
+  ) : (
+    <iframe
+      src={`${source}#toolbar=0&navpanes=0`}
+      title={seal.nombre}
+      loading="lazy"
+      className="absolute inset-0 h-full w-full border-none pointer-events-none"
+    />
+  );
+}
+
 function computeContainBox(
   pageWidth: number,
   pageHeight: number,
@@ -289,22 +344,7 @@ export function SelloManagementDashboard() {
                  {seal.templatePdfKey ? (
                     <div className="w-full h-full relative bg-slate-100">
 
-                      {/* LÓGICA DE RENDERIZADO CONDICIONAL (IMAGEN VS PDF) */}
-                      {seal.templatePdfKey.toLowerCase().match(/\.(jpg|jpeg|png)$/) ? (
-                        <Image unoptimized width={1200} height={1200}
-                          src={`/api/v1/sellos/ver/${encodeURIComponent(seal.templatePdfKey)}`}
-                          alt={seal.nombre}
-                          loading="lazy"
-                          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-                        />
-                      ) : (
-                        <iframe
-                          src={`/api/v1/sellos/ver/${encodeURIComponent(seal.templatePdfKey)}#toolbar=0&navpanes=0`}
-                          title={seal.nombre}
-                          loading="lazy"
-                          className="absolute inset-0 w-full h-full border-none pointer-events-none"
-                        />
-                      )}
+                      <ProtectedSealThumbnail seal={seal} />
 
                       {/* CAJA: ÁREA DEL DOCUMENTO */}
                       {seal.documentArea && (

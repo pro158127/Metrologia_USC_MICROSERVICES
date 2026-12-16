@@ -3,7 +3,21 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import type { Prisma } from '@prisma/client';
 import enviosRoutes from '../src/routes/envios.routes.js';
-import { cerrarSeguimientoSiCompleto } from '../src/services/seguimiento-cierre.service.js';
+import { cerrarSeguimientoSiCompleto, pendientesSeguimiento } from '../src/services/seguimiento-cierre.service.js';
+
+test('explica por OT qué impide el seguimiento e ignora la orden maestra', async () => {
+  const db = { ordenes_trabajo: { findMany: async () => [
+    { ID_ORDEN_TRABAJO: 1, ID_OT_PADRE_FK: null, CODIGO_OT: 'MAESTRA' },
+    { ID_ORDEN_TRABAJO: 2, ID_OT_PADRE_FK: 1, CODIGO_OT: 'OT-2', estado: 'Asignada', estado_pago: 'PENDINDE', recepciones_equipo: [] },
+    { ID_ORDEN_TRABAJO: 3, ID_OT_PADRE_FK: 1, CODIGO_OT: 'OT-3', estado: 'Certificado_enviado', estado_pago: 'PAGADO', recepciones_equipo: [{ ESTADO: 'BORRADOR' }] },
+  ] } } as unknown as Prisma.TransactionClient;
+  assert.deepEqual(await pendientesSeguimiento(db, 1), [
+    'OT-2: enviar los certificados, registrar el pago, crear la recepción.',
+    'OT-3: completar la entrega de la recepción.',
+  ]);
+  const vacia = { ordenes_trabajo: { findMany: async () => [] } } as unknown as Prisma.TransactionClient;
+  assert.deepEqual(await pendientesSeguimiento(vacia, 1), ['No hay órdenes de trabajo operativas vigentes.']);
+});
 
 for (const primero of ['certificados', 'recepción'] as const) {
   test(`el cierre se registra una vez si se completa primero ${primero}`, async () => {

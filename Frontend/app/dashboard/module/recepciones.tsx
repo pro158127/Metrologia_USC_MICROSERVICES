@@ -11,6 +11,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { FiltrosClienteCotizacion, useFiltrosClienteCotizacion } from "@/app/dashboard/components/FiltrosClienteCotizacion";
 import { useModuleSplashReady } from "@/app/dashboard/components/PageLoadSplash";
 import {
+  Ban,
   Package,
   FileText,
   CheckCircle,
@@ -18,7 +19,6 @@ import {
   Calendar,
   Filter,
   Plus,
-  Trash2,
   History,
   X,
 } from "lucide-react";
@@ -473,6 +473,7 @@ const TablaInstrumentos = ({
   onFilaChange,
   onAgregarFila,
   onEliminarFila,
+  onReactivarFila,
 }: TablaInstrumentosProps) => {
   const { can } = usePermissions();
   const puedeRegistrar = can("recepcion_de_equipos", "registrar");
@@ -484,9 +485,14 @@ const TablaInstrumentos = ({
   return (
     <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
       <div className="p-4 bg-slate-50/50 border-b border-slate-100 flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-          Estructura de Equipos Metrológicos
-        </span>
+        <div>
+          <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+            Estructura de Equipos Metrológicos
+          </span>
+          <p className="mt-1 text-[10px] text-slate-600">
+            Para asignar: fecha de recepción, IBC de entrada completo y estampilla válida en al menos un instrumento. Si una condición IBC queda roja, describe el hallazgo. La OT pasa a calibración cuando todas las unidades activas estén vinculadas, completas y calibradas.
+          </p>
+        </div>
         {puedeRegistrar && (
         <button
           type="button"
@@ -520,7 +526,7 @@ const TablaInstrumentos = ({
                 <span className="text-[9px] font-normal text-slate-300">(E · T · D · A)</span>
               </th>
               <th className="p-3 w-28">Estampilla</th>
-              <th className="p-3">Observaciones</th>
+              <th className="p-3">Descripción del hallazgo / observaciones</th>
               <th className="p-3 text-center w-12">Acción</th>
             </tr>
           </thead>
@@ -528,7 +534,7 @@ const TablaInstrumentos = ({
             {instrumentos.map((inst, i) => (
               <tr
                 key={inst.id}
-                className={`hover:bg-slate-50/50 transition-colors ${
+                className={`hover:bg-slate-50/50 transition-colors ${inst.estadoCalibracion === "NO_CALIBRABLE" ? "bg-amber-50/70" : ""} ${
                   !inst.verificadoExcel ? "bg-red-50/20" : ""
                 }`}
               >
@@ -536,10 +542,11 @@ const TablaInstrumentos = ({
 
                 <td className="p-3 font-bold text-slate-700">
                   <div className="relative">
+                    {inst.estadoCalibracion === "NO_CALIBRABLE" && <span className="mb-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold uppercase text-amber-800">No calibrable</span>}
                     <input
                       list={`instrumentos-${i}`}
                       value={inst.instrumento.replace(/[\r\n]+/g, " ")}
-                      disabled={inst.calibracionIniciada || inst.certificadoAprobado}
+                      disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || inst.calibracionIniciada || inst.certificadoAprobado}
                       onChange={(e) => onFilaChange(i, "instrumento", e.target.value)}
                       placeholder="Escriba o seleccione"
                       className="w-full p-1 border border-slate-200 rounded font-medium"
@@ -568,7 +575,7 @@ const TablaInstrumentos = ({
                 <td className="p-3">
                   <select
                     value={claveServicioRecepcion(inst.tipoServicio)}
-                    disabled={inst.calibracionIniciada || inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || inst.calibracionIniciada || inst.certificadoAprobado}
                     onChange={(e) => onFilaChange(i, "tipoServicio", e.target.value)}
                     className="w-full p-1 border border-slate-200 rounded"
                   >
@@ -595,7 +602,7 @@ const TablaInstrumentos = ({
                 <td className="p-2">
                   <input
                     value={inst.marca}
-                    disabled={inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || (inst.certificadoAprobado && Boolean(inst.datosAprobadosOriginales?.marca?.trim()))}
                     onChange={(e) => onFilaChange(i, "marca", e.target.value)}
                     className="w-full p-1 border border-slate-200 rounded"
                   />
@@ -604,7 +611,7 @@ const TablaInstrumentos = ({
                 <td className="p-2">
                   <input
                     value={inst.modelo}
-                    disabled={inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || (inst.certificadoAprobado && Boolean(inst.datosAprobadosOriginales?.modelo?.trim()))}
                     onChange={(e) => onFilaChange(i, "modelo", e.target.value)}
                     className="w-full p-1 border border-slate-200 rounded"
                   />
@@ -613,7 +620,7 @@ const TablaInstrumentos = ({
                 <td className="p-2">
                   <input
                     value={inst.serie}
-                    disabled={inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || (inst.certificadoAprobado && Boolean(inst.datosAprobadosOriginales?.serie?.trim()))}
                     onChange={(e) => onFilaChange(i, "serie", e.target.value)}
                     className="w-full p-1 border border-slate-200 rounded font-mono text-[11px]"
                   />
@@ -622,7 +629,7 @@ const TablaInstrumentos = ({
                 <td className="p-2">
                   <input
                     value={inst.codigoInterno}
-                    disabled={inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || (inst.certificadoAprobado && Boolean(inst.datosAprobadosOriginales?.codigoInterno?.trim()))}
                     onChange={(e) => onFilaChange(i, "codigoInterno", e.target.value)}
                     className="w-full p-1 border border-slate-200 rounded font-mono text-[11px]"
                   />
@@ -631,7 +638,7 @@ const TablaInstrumentos = ({
                 <td className="p-2 bg-indigo-50/5">
                   <input
                     value={inst.resolucion}
-                    disabled={inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || (inst.certificadoAprobado && Boolean(inst.datosAprobadosOriginales?.resolucion?.trim()))}
                     onChange={(e) => onFilaChange(i, "resolucion", e.target.value)}
                     placeholder="0.01"
                     className="w-full p-1.5 border border-slate-200 rounded text-center"
@@ -639,25 +646,36 @@ const TablaInstrumentos = ({
                 </td>
 
                 <td className="p-3 bg-indigo-50/5 text-center whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={inst.sensorInt}
-                    disabled={inst.certificadoAprobado}
-                    onChange={(e) => onFilaChange(i, "sensorInt", e.target.checked)}
-                    className="mr-2"
-                  />
-                  <input
-                    type="checkbox"
-                    checked={inst.sensorExt}
-                    disabled={inst.certificadoAprobado}
-                    onChange={(e) => onFilaChange(i, "sensorExt", e.target.checked)}
-                  />
+                  <label className="inline-flex items-center gap-1 mr-2 text-[10px] font-semibold text-slate-600">
+                    INT
+                    <input
+                      type="checkbox"
+                      checked={inst.sensorInt}
+                      disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || inst.certificadoAprobado}
+                      onChange={(e) => onFilaChange(i, "sensorInt", e.target.checked)}
+                      aria-label={`Sensor de temperatura interno del instrumento ${inst.instrumento || i + 1}`}
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600">
+                    EXT
+                    <input
+                      type="checkbox"
+                      checked={inst.sensorExt}
+                      disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || inst.certificadoAprobado}
+                      onChange={(e) => onFilaChange(i, "sensorExt", e.target.checked)}
+                      aria-label={`Sensor de temperatura externo del instrumento ${inst.instrumento || i + 1}`}
+                    />
+                  </label>
                 </td>
 
-              <td className="p-2 bg-indigo-50/5 text-center">
+              <td className={`p-2 text-center border-2 ${
+                [inst.ibcE_in, inst.ibcT_in, inst.ibcD_in, inst.ibcA_in].some((valor) => valor === false)
+                  ? "border-red-500 bg-red-50"
+                  : "border-transparent bg-indigo-50/5"
+              }`}>
                   <div className="flex flex-col gap-1.5 items-center justify-center">
                     {/* FILA 1: ENTRADA */}
-                    <div className="flex gap-1" title="Estado de Entrada">
+                    <div className="flex gap-1" role="group" aria-label={`IBC de entrada del instrumento ${inst.instrumento || i + 1}`} title="IBC de entrada: E, T, D y A">
                       {(["E", "T", "D", "A"] as const).map((k) => {
                         const key = `ibc${k}_in` as keyof FilaInstrumento;
                         const val = inst[key] as boolean | null;
@@ -671,7 +689,10 @@ const TablaInstrumentos = ({
                             key={`in-${k}`}
                             type="button"
                             onClick={() => onFilaChange(i, key, nextVal)}
-                            disabled={inst.calibracionIniciada}
+                            disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || inst.calibracionIniciada}
+                            aria-pressed={val !== null}
+                            aria-label={`${k}: ${val === true ? "conforme" : val === false ? "hallazgo" : "pendiente"}`}
+                            title={`${k}: ${val === true ? "conforme" : val === false ? "hallazgo" : "pendiente"}`}
                             className={`w-5 h-5 rounded-[4px] font-black border text-[9px] flex items-center justify-center transition-all ${inst.calibracionIniciada ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${colorClass}`}
                           >
                             {k}
@@ -679,6 +700,27 @@ const TablaInstrumentos = ({
                         );
                       })}
                     </div>
+                    {(() => {
+                      const entrada = [inst.ibcE_in, inst.ibcT_in, inst.ibcD_in, inst.ibcA_in];
+                      const tieneHallazgo = entrada.some((valor) => valor === false);
+                      const completa = entrada.every((valor) => typeof valor === "boolean");
+                      return (
+                        <span
+                          role="status"
+                          className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                            tieneHallazgo
+                              ? "bg-red-100 text-red-800"
+                              : completa
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {tieneHallazgo
+                            ? completa ? "IBC completo con hallazgo" : "IBC pendiente con hallazgo"
+                            : completa ? "IBC completo" : "IBC pendiente"}
+                        </span>
+                      );
+                    })()}
                     {/* FILA 2: SALIDA */}
                     <div className="flex gap-1" title="Estado de Salida">
                       {(["E", "T", "D", "A"] as const).map((k) => {
@@ -706,7 +748,7 @@ const TablaInstrumentos = ({
                 <td className="p-2">
                   <input
                     value={inst.estampilla}
-                    disabled={inst.calibracionIniciada || inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || inst.calibracionIniciada || inst.certificadoAprobado}
                     onChange={(e) => onFilaChange(i, "estampilla", e.target.value)}
                     placeholder="USC-"
                     className="w-full p-1 border border-slate-200 rounded font-mono text-[11px]"
@@ -714,25 +756,38 @@ const TablaInstrumentos = ({
                 </td>
 
                 <td className="p-2">
+                  {([inst.ibcE_in, inst.ibcT_in, inst.ibcD_in, inst.ibcA_in].some((valor) => valor === false)) && (
+                  <label htmlFor={`observaciones-ibc-${i}`} className="mb-1 block text-[9px] font-bold text-red-700">
+                      Hallazgo IBC: descripción obligatoria
+                    </label>
+                  )}
                   <input
+                    id={`observaciones-ibc-${i}`}
                     value={inst.observaciones}
-                    disabled={inst.certificadoAprobado}
+                    disabled={inst.estadoCalibracion === "NO_CALIBRABLE" || inst.certificadoAprobado}
                     onChange={(e) => onFilaChange(i, "observaciones", e.target.value)}
-                    placeholder="Notas técnicas..."
-                    className="w-full p-1 border border-slate-200 rounded"
+                    placeholder={([inst.ibcE_in, inst.ibcT_in, inst.ibcD_in, inst.ibcA_in].some((valor) => valor === false)) ? "Describa el hallazgo para poder asignar" : "Notas técnicas..."}
+                    className={`w-full p-1 rounded ${([inst.ibcE_in, inst.ibcT_in, inst.ibcD_in, inst.ibcA_in].some((valor) => valor === false) && !inst.observaciones.trim()) ? "border border-red-500 bg-red-50" : "border border-slate-200"}`}
                   />
                 </td>
 
                 <td className="p-2 text-center">
-                  {puedeRegistrar && (
+                  {puedeRegistrar && inst.estadoCalibracion === "NO_CALIBRABLE" ? (
+                    <div className="flex flex-col items-center gap-1">
+                      <span className="max-w-40 text-[9px] text-amber-800" title={inst.motivoNoCalibrable ?? ""}>{inst.motivoNoCalibrable}</span>
+                      <button type="button" onClick={() => onReactivarFila(i)} disabled={inst.calibracionIniciada || inst.certificadoAprobado} className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40">Habilitar de nuevo</button>
+                    </div>
+                  ) : puedeRegistrar && (
                   <button
                     type="button"
                     onClick={() => onEliminarFila(i)}
-                    disabled={inst.calibracionIniciada || inst.certificadoAprobado}
-                    title={inst.certificadoAprobado ? "No se puede editar ni eliminar: el certificado ya fue aprobado" : inst.calibracionIniciada ? "No se puede eliminar: la calibración ya inició" : "Eliminar instrumento"}
-                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-red-500 hover:bg-red-50 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    disabled={inst.calibracionIniciada || inst.certificadoAprobado || Boolean(inst.estampilla.trim())}
+                    aria-label={inst.certificadoAprobado ? "No se puede marcar como no calibrable: el certificado ya fue aprobado" : inst.calibracionIniciada ? "No se puede marcar como no calibrable: la calibración ya inició" : inst.estampilla.trim() ? "No se puede marcar como no calibrable: ya tiene una estampilla registrada" : "Marcar como no calibrable: conserva el registro y exige motivo"}
+                    title={inst.certificadoAprobado ? "No se puede marcar como no calibrable: el certificado ya fue aprobado" : inst.calibracionIniciada ? "No se puede marcar como no calibrable: la calibración ya inició" : inst.estampilla.trim() ? "No se puede marcar como no calibrable: ya tiene una estampilla registrada" : "Marcar como no calibrable: conserva el registro y exige motivo"}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1.5 text-red-700 hover:bg-red-50 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    <Trash2 size={13} />
+                    <Ban size={13} aria-hidden="true" />
+                    <span className="text-[10px] font-semibold whitespace-nowrap">Marcar no calibrable</span>
                   </button>
                   )}
                 </td>
@@ -910,6 +965,7 @@ import {
   crearRecepcion,
   actualizarRecepcion,
   eliminarInstrumentoRecepcionConMotivo,
+  reactivarInstrumentoRecepcion,
   eliminarRecepcion,
   getHistorialRecepcion,
   type HistorialCambioItem,
@@ -1211,6 +1267,12 @@ export function MainRenderers() {
           idUnidad: det.idUnidad,
           calibracionIniciada: det.calibracionIniciada ?? false,
           certificadoAprobado: det.certificadoAprobado ?? false,
+          datosAprobadosOriginales: {
+            marca: det.marca ?? "", modelo: det.modelo ?? "", serie: det.serie ?? "",
+            codigoInterno: det.codigoInventario ?? "", resolucion: det.resolucion ?? "",
+          },
+          estadoCalibracion: det.estadoCalibracion ?? null,
+          motivoNoCalibrable: det.motivoNoCalibrable ?? null,
           item: det.item ?? null,
           instrumento: det.instrumento || "",
           tipoServicio: detalleCotizacion?.tipoServicio || "",
@@ -1327,12 +1389,25 @@ const handleGenerarActa = useCallback(async () => {
       showToast(`Selecciona el instrumento de la fila ${filaSinInstrumento + 1} o retira esa fila antes de consolidar.`);
       return;
     }
+    const filasActivas = formulario.instrumentos.filter((fila) => fila.estadoCalibracion !== "NO_CALIBRABLE");
+    if (selectedRecepcionId !== "NUEVA" && filasActivas.length === 0) {
+      showToast("Todos los instrumentos están marcados como no calibrables. Habilita uno para editar y guardar la recepción.");
+      return;
+    }
+    const filaIBCsinDescripcion = filasActivas.findIndex((fila) =>
+      [fila.ibcE_in, fila.ibcT_in, fila.ibcD_in, fila.ibcA_in].some((valor) => valor === false) &&
+      !fila.observaciones.trim()
+    );
+    if (filaIBCsinDescripcion >= 0) {
+      showToast(`Describe el hallazgo del IBC en rojo en la fila ${filaIBCsinDescripcion + 1}.`);
+      return;
+    }
     // 🟢 1. EVALUACIÓN NO BLOQUEANTE (Soft Validation)
     // Verificamos si la cabecera tiene lo mínimo
     const cabeceraLista = Boolean(formulario.fechaRecepcion);
 
     // Verificamos si TODOS los instrumentos cumplen las reglas
-    const instrumentosValidos = formulario.instrumentos.length > 0 && formulario.instrumentos.every((inst) => {
+    const instrumentosValidos = filasActivas.length > 0 && filasActivas.every((inst) => {
       const basicosLlenos = !!(inst.instrumento && inst.marca && inst.modelo && inst.serie && inst.codigoInterno && inst.resolucion);
       const entradaDiligenciada = inst.ibcE_in !== null && inst.ibcT_in !== null && inst.ibcD_in !== null && inst.ibcA_in !== null;
       
@@ -1345,8 +1420,8 @@ const handleGenerarActa = useCallback(async () => {
       formulario.nombreQuienEmpaca.trim() &&
       /^Accesorios: (Bueno|Malo) -\s*\S/i.test(formulario.accesorios) &&
       formulario.nombreQuienRecibeServicio.trim() &&
-      formulario.instrumentos.length > 0 &&
-      formulario.instrumentos.every((inst) =>
+      filasActivas.length > 0 &&
+      filasActivas.every((inst) =>
         [inst.ibcE_out, inst.ibcT_out, inst.ibcD_out, inst.ibcA_out].every(
           (valor) => typeof valor === "boolean"
         )
@@ -1358,7 +1433,7 @@ const handleGenerarActa = useCallback(async () => {
       ? "ENTREGADO"
       : "RECIBIDO";
 
-    const habilitaAsignacion = cabeceraLista && formulario.instrumentos.some((inst) =>
+    const habilitaAsignacion = cabeceraLista && filasActivas.some((inst) =>
       Boolean(inst.estampilla?.trim() && !/^TEMP-/i.test(inst.estampilla.trim())) &&
       [inst.ibcE_in, inst.ibcT_in, inst.ibcD_in, inst.ibcA_in].every((valor) => typeof valor === "boolean")
     );
@@ -1388,7 +1463,7 @@ const handleGenerarActa = useCallback(async () => {
         nombreRecibeServicio: formulario.nombreQuienRecibeServicio || undefined,
         
         // Instrumentos con mapeo exacto de Entrada y Salida
-        instrumentos: formulario.instrumentos.map((inst) => ({
+        instrumentos: filasActivas.map((inst) => ({
           idLocal: inst.id,
           idInstrumento: inst.idInstrumento,
           idUnidad: inst.idUnidad,
@@ -1524,22 +1599,13 @@ const handleGenerarActa = useCallback(async () => {
       }
 
       setRetiro(null);
-      showToast(res.message || (retiro.tipo === "instrumento" ? "Instrumento retirado." : "Recepción desactivada."));
+      showToast(res.message || (retiro.tipo === "instrumento" ? "Instrumento marcado como no calibrable. Sigue visible en recepción." : "Recepción desactivada."));
       if (retiro.tipo === "recepcion" || res.grupoDesactivado) {
         volverALista();
       } else {
-        setFormulario((prev) => ({
-          ...prev,
-          instrumentos: prev.instrumentos.filter((fila) => fila.idInstrumento !== retiro.idInstrumento),
-        }));
         try {
           const actualizada = await getRecepcionPorId(idRecepcion);
-          setRecepcionActual(actualizada);
-          setFormulario((prev) => ({
-            ...prev,
-            cotizacionCodigo: actualizada.cotizacion?.codigo ?? prev.cotizacionCodigo,
-            ordenTrabajoCodigo: actualizada.ordenTrabajo?.codigo ?? prev.ordenTrabajoCodigo,
-          }));
+          await cargarRecepcion(actualizada);
         } catch (error) {
           console.error("No se pudo recargar la recepción después del retiro:", error);
         }
@@ -1548,7 +1614,23 @@ const handleGenerarActa = useCallback(async () => {
     } finally {
       setIsDeleting(false);
     }
-  }, [retiro, recepcionActual, motivoRetiro, observacionesRetiro, isDeleting, nombreUsuarioSesion, showToast, recargarVinculados, volverALista]);
+  }, [retiro, recepcionActual, motivoRetiro, observacionesRetiro, isDeleting, nombreUsuarioSesion, showToast, recargarVinculados, volverALista, cargarRecepcion]);
+
+  const reactivarFilaInstrumento = useCallback(async (index: number) => {
+    const fila = formulario.instrumentos[index];
+    if (!fila?.idInstrumento || !recepcionActual?.idRecepcion) return;
+    setIsDeleting(true);
+    try {
+      const res = await reactivarInstrumentoRecepcion(recepcionActual.idRecepcion, fila.idInstrumento);
+      if (!res.ok) { showToast(`❌ ${res.error || "No se pudo habilitar el instrumento."}`); return; }
+      showToast(res.message || "Instrumento habilitado de nuevo.");
+      const actualizada = await getRecepcionPorId(recepcionActual.idRecepcion);
+      await cargarRecepcion(actualizada);
+      await recargarVinculados();
+    } finally {
+      setIsDeleting(false);
+    }
+  }, [formulario.instrumentos, recepcionActual, showToast, cargarRecepcion, recargarVinculados]);
 
   // ============================================================
   // RENDER
@@ -1638,7 +1720,7 @@ const handleGenerarActa = useCallback(async () => {
                   }}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer border-none"
                 >
-                  <Trash2 size={14} /> Eliminar
+                  <Ban size={14} /> Desactivar recepción
                 </button>
                 )}
               </div>
@@ -1672,6 +1754,7 @@ const handleGenerarActa = useCallback(async () => {
             onFilaChange={handleFilaChange}
             onAgregarFila={agregarFilaInstrumento}
             onEliminarFila={eliminarFilaInstrumento}
+            onReactivarFila={reactivarFilaInstrumento}
           />
 
           <InspeccionYFirmasSection
@@ -1749,17 +1832,17 @@ const handleGenerarActa = useCallback(async () => {
             className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white shadow-xl border border-slate-100 p-6"
           >
             <h2 id="retiro-recepcion-titulo" className="text-sm font-bold text-slate-700 mb-2">
-              {retiro.tipo === "instrumento" ? "Retirar instrumento" : `Desactivar recepción ${recepcionActual?.codigo ?? ""}`}
+              {retiro.tipo === "instrumento" ? "Marcar instrumento como no calibrable" : `Desactivar recepción ${recepcionActual?.codigo ?? ""}`}
             </h2>
             {retiro.tipo === "instrumento" && (
               <p className="text-xs text-slate-600 mb-4">
                 <strong>{retiro.nombre}</strong>{retiro.identificador ? ` · ${retiro.identificador}` : ""}
                 <br />
-                Al confirmar, se actualizarán la recepción, la OT y la cotización vinculadas.
+                Esta decisión lo retira del alcance operativo vigente; no borra el registro ni los valores observados del IBC. Se excluirá de la calibración y del valor de la cotización. El motivo quedará en la trazabilidad y la unidad dejará de aparecer entre las unidades activas de esta recepción.
               </p>
             )}
             <label htmlFor="motivo-retiro" className="block mb-1 text-xs font-bold text-slate-700">
-              Motivo del retiro
+              Motivo técnico para retirarlo como no calibrable
             </label>
             <textarea
               id="motivo-retiro"
@@ -1800,7 +1883,7 @@ const handleGenerarActa = useCallback(async () => {
                 disabled={isDeleting || !motivoRetiro.trim()}
                 className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-50"
               >
-                {isDeleting ? "Guardando..." : retiro.tipo === "instrumento" ? "Confirmar retiro" : "Confirmar desactivación"}
+                {isDeleting ? "Guardando..." : retiro.tipo === "instrumento" ? "Confirmar inactivación" : "Confirmar desactivación"}
               </button>
             </div>
           </form>

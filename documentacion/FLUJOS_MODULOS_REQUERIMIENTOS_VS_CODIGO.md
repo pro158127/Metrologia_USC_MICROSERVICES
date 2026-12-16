@@ -1,5 +1,7 @@
 # Flujos de negocio por módulo: requisitos y código actual
 
+> **Nota de actualización — 9 de diciembre de 2026:** este archivo compara el código con una especificación histórica y conserva hallazgos de esa comparación. El usuario confirmó que la especificación está desactualizada y que no se debe cambiar el producto para ajustarlo a ella. Para describir lo que hoy existe, usar [Requerimientos actuales basados en código](REQUERIMIENTOS_ACTUALES_SISTEMA_METROLOGIA.md); para comprobarlo, usar [Matriz de pruebas trazable](MATRIZ_PRUEBAS_TRAZABLE.md). Los desajustes aquí listados no son autorización para alterar lógica o casos de uso.
+
 **Sistema:** Gestión Administrativa del Laboratorio de Metrología USC
 **Base de requisitos:** `Requerimientos_Metrologia_v6_revision_codigo.xlsx` (v6 y RF-47 a RF-50 añadidos en la revisión)
 **Tipo de revisión:** lectura estática del Excel y del repositorio; no es una prueba de aceptación.
@@ -196,6 +198,14 @@ flowchart TD
 ```
 
 **Diferencia clave:** la creación inicial no usa la sincronización por tarifas; la sincronización de cotización por tarifa ocurre en actualización. Además, la API de envío usa la salida física como condición previa de pago/comprobante y correo de certificados. Esto mezcla dos hechos distintos: que el laboratorio finalizó y notificó el certificado, y que el cliente recogió físicamente los instrumentos.
+
+### Regla de estampilla para marcar no calibrable (ACT-REC-02 / ACT-OT-02, 15-dic-2026)
+
+- Antes de registrar una estampilla, una unidad con hallazgos puede marcarse **No calibrable** con motivo obligatorio; el detalle se conserva inactivo y la cotización/OT se sincronizan con soft-delete.
+- Si `ESTAMPILLA` ya tiene un valor, la acción queda deshabilitada en recepción y el endpoint rechaza la solicitud con HTTP `409`. La protección del servidor evita que otro cliente omita la restricción de interfaz.
+- La ruta también bloquea el retiro cuando ya existe un certificado asociado al instrumento.
+- No hay una acción de reactivación versionada disponible todavía. Corregir una estampilla aplicada por error y reactivar una unidad son casos pendientes de definir; no deben resolverse borrando evidencia ni forzando estados.
+- El bloqueo fue comprobado visualmente en `REC-26-0011C` para tres instrumentos con estampillas QA. Se revisó el guard backend, pero aún falta una prueba de integración que invoque el endpoint y compruebe el 409.
 
 ## 5. Calibración e informes (RF-21 a RF-23, RF-50; RF-IA-02 y RF-IA-03)
 

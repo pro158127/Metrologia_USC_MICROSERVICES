@@ -7,7 +7,8 @@ import { AppError } from '../lib/errors.js';
 import { assertPermission } from '../lib/permissions.js';
 import { bloquearFlujoTecnicoOT, cabeceraRecepcionLista, evaluarTransicionesOT, instrumentoListoParaAsignar, vincularUnidadRecepcion } from '../services/ot-fsm.service.js';
 import { registrarBitacora } from '../services/bitacora.service.js';
-import { deleteObject, uploadBuffer } from '../lib/minioClient.js';
+import { deleteObject, uploadBuffer } from '../lib/objectStorageClient.js';
+import { validarArchivo } from '../lib/validar-archivo.js';
 
 const idInstrumentoParamsSchema = z.object({ idInstrumento: z.coerce.number() });
 
@@ -53,7 +54,7 @@ async function cargarDetalleAsignado(
     throw new AppError(403, 'El instrumento no está asignado a este técnico en una recepción vigente.');
   }
   if (!cabeceraRecepcionLista(detalle.recepciones_equipo) || !instrumentoListoParaAsignar(detalle)) {
-    throw new AppError(409, 'Completa la estampilla y el IBC de entrada antes de adjuntar la calibración.');
+    throw new AppError(409, 'Completa la estampilla y los cuatro campos del IBC de entrada; si hay una condición en rojo, describe el hallazgo antes de adjuntar la calibración.');
   }
 
   return { detalle, ot };
@@ -193,6 +194,7 @@ export default async function calibracionesRoutes(fastify: FastifyInstance) {
       if (data.mimetype !== 'application/pdf') {
         throw new AppError(415, 'El certificado debe ser un archivo PDF');
       }
+      await validarArchivo(buffer, data.mimetype, data.filename, ['application/pdf']);
 
       const inicial = await cargarDetalleAsignado(
         fastify.prisma,

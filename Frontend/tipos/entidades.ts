@@ -300,6 +300,8 @@ export interface RecepcionEquipoDetalleModel {
   estadoIBC: unknown | null;
   estampilla: string | null;
   observaciones: string | null;
+  estadoCalibracion?: string | null;
+  motivoNoCalibrable?: string | null;
   calibracionIniciada?: boolean;
   certificadoAprobado?: boolean;
 }

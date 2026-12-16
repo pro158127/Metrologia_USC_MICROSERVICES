@@ -944,7 +944,7 @@ const deletedUsers = useMemo(() =>{
   );
 }
 
-function RenderTabBitacora({info_bitacora,recarga,token,cargarMas,cargandoMas,hayMas}:tab_bitacora) {
+function RenderTabBitacora({info_bitacora,recarga,cargarMas,cargandoMas,cargandoInicial,errorCarga,hayMas}:tab_bitacora) {
 
   const rolesDisponibles = useMemo(
     () =>
@@ -1040,16 +1040,14 @@ const [exportando, setExportando] = useState(false);
   };
   // 5. Descarga de reporte Excel
 
-  const urls=process.env.NEXT_PUBLIC_API_URL;
   const handleExportarExcel = async () => {
     setExportando(true);
 
     try {
-    const response = await fetch(`${urls}/api/audit/export`, {
+    const response = await fetch('/api/bitacora/exportar', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
     },
     body: JSON.stringify(filtros),
   });
@@ -1311,17 +1309,17 @@ const [exportando, setExportando] = useState(false);
 >
   {/* CONTENEDOR CON SCROLL GENERAL (Horizontal para móviles, Vertical limitado para muchos datos) */}
   <div className="w-full overflow-x-auto overflow-y-auto max-h-[550px] scrollbar-thin scrollbar-thumb-slate-200">
-    <table className="w-full min-w-[900px] border-separate border-spacing-0">
+    <table className="w-full min-w-[1100px] border-separate border-spacing-0">
       <thead>
         <tr className="bg-slate-50/70 backdrop-blur-md sticky top-0 z-10 transition-colors">
-          {["Fecha / Hora", "Usuario", "Rol", "Acción realizada", "Módulo", "Dirección IP"].map((h, idx) => (
+          {["Fecha / Hora", "Usuario", "Rol", "Acción realizada", "Módulo", "Detalle", "Dirección IP"].map((h, idx) => (
             <th
               key={h}
               className={`
                 text-left px-5 py-4 text-[11px] font-bold tracking-wider text-slate-500 uppercase
                 border-b border-slate-200 bg-slate-50/90 backdrop-blur-sm sticky top-0
                 ${idx === 0 ? "rounded-tl-2xl" : ""}
-                ${idx === 5 ? "rounded-tr-2xl" : ""}
+                ${idx === 6 ? "rounded-tr-2xl" : ""}
               `}
             >
               {h}
@@ -1331,7 +1329,13 @@ const [exportando, setExportando] = useState(false);
       </thead>
 
       <tbody className="divide-y divide-slate-100 bg-white">
-        {filterinFormation.map((b, i) => (
+        {cargandoInicial ? (
+          <tr><td colSpan={7} className="px-5 py-8 text-center text-sm text-slate-500" role="status">Cargando registros de auditoría…</td></tr>
+        ) : errorCarga ? (
+          <tr><td colSpan={7} className="px-5 py-8 text-center text-sm text-rose-700" role="alert">{errorCarga}</td></tr>
+        ) : filterinFormation.length === 0 ? (
+          <tr><td colSpan={7} className="px-5 py-8 text-center text-sm text-slate-500">No hay registros para mostrar con estos filtros.</td></tr>
+        ) : filterinFormation.map((b, i) => (
           <tr
             key={i}
             className="hover:bg-slate-50/80 transition-all duration-200 group"
@@ -1378,7 +1382,14 @@ const [exportando, setExportando] = useState(false);
               </span>
             </td>
 
-            {/* 6. Dirección IP */}
+            {/* 6. Detalle resumido por el backend; no se expone el JSON crudo del evento */}
+            <td className="px-5 py-3.5 min-w-[280px] max-w-[440px]">
+              <span className="text-xs text-slate-600 whitespace-normal break-words" title={b.detalle}>
+                {b.detalle || "Evento registrado."}
+              </span>
+            </td>
+
+            {/* 7. Dirección IP */}
             <td className="px-5 py-3.5 whitespace-nowrap">
               <span className="text-xs font-mono font-medium text-slate-400 group-hover:text-slate-600 transition-colors">
                 {b.ip}
@@ -1392,9 +1403,9 @@ const [exportando, setExportando] = useState(false);
 
   {/* FOOTER DE CONTEO (Opcional, pero le da el toque final premium) */}
   <div className="bg-slate-50/50 px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-medium">
-    <span>Mostrando {filterinFormation.length} registros de auditoría</span>
+    <span>{cargandoInicial ? "Cargando auditoría…" : `Mostrando ${filterinFormation.length} registros de auditoría`}</span>
     <div className="flex items-center gap-3">
-      <span className="text-slate-400">Actualizado en tiempo real</span>
+      <span className="text-slate-400">Carga por consulta · 50 registros por página</span>
       {hayMas && <button type="button" onClick={() => void cargarMas?.()} disabled={cargandoMas} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-60">{cargandoMas ? "Cargando…" : "Cargar anteriores"}</button>}
     </div>
   </div>
@@ -1691,9 +1702,7 @@ function FormParametros({
 // 4. COMPONENTE PRINCIPAL
 // ==========================================
 
-import { generarTokenBackend } from "@/app/lib/auth-token";
 import { usePermissions } from "@/app/lib/permissions/usePermissions";
-import { useSession } from "next-auth/react";
 // 🔄 Reemplazar useDbRealtime por los nuevos hooks
 import { useDbActions,useDbLoading,useDbTable,UsuarioModel } from "@/app/componets/tables_recharge";
 import { useModuleSplashReady } from "@/app/dashboard/components/PageLoadSplash";
@@ -1704,6 +1713,8 @@ import { useModuleSplashReady } from "@/app/dashboard/components/PageLoadSplash"
 export function Administracion() {
   // Estado local
   const [auditoria, setAuditoria] = useState<init_bitacora[]>([]);
+  const [cargandoBitacora, setCargandoBitacora] = useState(false);
+  const [errorCargaBitacora, setErrorCargaBitacora] = useState("");
   const [auditoriaOffset, setAuditoriaOffset] = useState(0);
   const [hayMasAuditoria, setHayMasAuditoria] = useState(true);
   const [cargandoMasAuditoria, setCargandoMasAuditoria] = useState(false);
@@ -1714,9 +1725,6 @@ export function Administracion() {
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<FormUsuario>({ nombre: "", correo: "" });
   const [configSection, setConfigSection] = useState<ConfigSection>("plantillas");
-  const [tokenPromise, setTokenPromise] = useState("");
-
-  const { data: session } = useSession();
   const { can, canAny } = usePermissions();
 
   // Store Subscriptions
@@ -1757,27 +1765,6 @@ export function Administracion() {
     };
   }, [can, canAny]);
 
-  // 3. Creación de Token de Sesión
-  useEffect(() => {
-    if (!session) return;
-    let isMounted = true;
-
-    generarTokenBackend({
-      sub: session?.user?.id_user ?? "",
-      sessionVersion: session?.user?.sessionVersion ?? 0,
-      email: session?.user?.email ?? "",
-      user: {
-        id: session?.user?.id_user ?? "",
-        email: session?.user?.email ?? "",
-        permissions: session?.user?.permissions ?? {},
-      },
-    }).then((t) => {
-      if (isMounted && t) setTokenPromise(t);
-    });
-
-    return () => { isMounted = false; };
-  }, [session]);
-
   // 4. Carga de Bitácora memorizada sin loops
 
 
@@ -1790,6 +1777,8 @@ export function Administracion() {
   }, [roles]);
     const cargarBitacoraRealtime = useCallback(async () => {
     if (tab!="bitacora") return;
+    setCargandoBitacora(true);
+    setErrorCargaBitacora("");
     try {
       const resultado = (await obtenerBitacoraPorPermiso(0)) || [];
       if (resultado?.success && resultado.data) {
@@ -1807,13 +1796,22 @@ export function Administracion() {
           accion: u.accion,
           ip: u.ip,
           modulo: u.modulo,
+          detalle: u.detalle,
         }));
         setAuditoria(bitacorasFormateadas);
         setAuditoriaOffset(resultado.data.length);
         setHayMasAuditoria(resultado.data.length === 50);
+      } else {
+        setAuditoria([]);
+        setAuditoriaOffset(0);
+        setHayMasAuditoria(false);
+        setErrorCargaBitacora(resultado?.error || "No se pudo cargar la Bitácora. Verifique su permiso y vuelva a intentar.");
       }
     } catch (error) {
       console.error("Error al cargar bitácora:", error);
+      setErrorCargaBitacora(error instanceof Error ? error.message : "No se pudo cargar la Bitácora. Vuelva a intentar.");
+    } finally {
+      setCargandoBitacora(false);
     }
   }, [tab]);
 
@@ -1835,6 +1833,7 @@ export function Administracion() {
         accion: u.accion,
         ip: u.ip,
         modulo: u.modulo,
+        detalle: u.detalle,
       }));
       setAuditoria((actual) => [...actual, ...bitacorasFormateadas]);
       setAuditoriaOffset((actual) => actual + resultado.data!.length);
@@ -2031,8 +2030,9 @@ export function Administracion() {
           recarga={cargarBitacoraRealtime}
           cargarMas={cargarMasAuditoria}
           cargandoMas={cargandoMasAuditoria}
+          cargandoInicial={cargandoBitacora}
+          errorCarga={errorCargaBitacora}
           hayMas={hayMasAuditoria}
-          token={tokenPromise}
         />
       )}
 

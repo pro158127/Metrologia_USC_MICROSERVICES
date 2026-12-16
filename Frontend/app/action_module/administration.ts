@@ -36,6 +36,7 @@ export interface init_bitacora {
   accion: string;
   modulo: string;
   ip: string;
+  detalle: string;
 }
 
 interface UsuarioDTO {

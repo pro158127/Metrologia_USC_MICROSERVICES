@@ -218,6 +218,7 @@ export interface QuotationDetailViewProps {
   enviosCorreo: import("@/app/action_module/cotizacion").EnvioCorreoCotizacion[];
   cargandoEnviosCorreo: boolean;
   onReintentarCorreo: (idEnvio: number) => Promise<void>;
+  onReenviarDestinatario: (envio: import("@/app/action_module/cotizacion").EnvioCorreoCotizacion) => Promise<void>;
   onRecuperarCorreo: () => Promise<void>;
   recuperandoCorreo: boolean;
   

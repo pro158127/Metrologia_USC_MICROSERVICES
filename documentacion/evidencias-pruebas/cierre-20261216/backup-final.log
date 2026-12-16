@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: respaldo programado y restauración de PostgreSQL y archivos
+ok 1 - respaldo programado y restauración de PostgreSQL y archivos
+  ---
+  duration_ms: 3895.746384
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4369.320278

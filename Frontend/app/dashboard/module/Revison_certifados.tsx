@@ -23,6 +23,7 @@ import {
   type CertificadoRevisionItem,
 } from "@/app/action_module/certificados";
 import { generarUrlArchivo } from "@/app/action_module/archivos";
+import PdfPreview from "@/app/components/PdfPreview";
 import type {
   SortField,
   SortDir,
@@ -230,7 +231,7 @@ const CertificadoPdfViewer = ({
 
   if (cargando) return <CenteredMessage text="Generando visor..." />;
   if (!url) return <CenteredMessage text="No se pudo cargar el certificado." isError />;
-  return <iframe src={url} title={nombre} className="h-full w-full border-0 rounded-xl bg-white" />;
+  return <PdfPreview url={url} title={nombre} className="rounded-xl bg-slate-100" />;
 };
 
 const CertificatesTable = ({

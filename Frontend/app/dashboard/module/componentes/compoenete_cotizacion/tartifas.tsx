@@ -297,6 +297,19 @@ const CatalogFormModal = ({
 }: CatalogFormModalProps) => {
   const today = new Date().toISOString().split('T')[0];
 
+  const siguienteFechaDisponible = (historial: CatalogItem["historialPrecios"] = []) => {
+    const ultimaFecha = historial.reduce<string | undefined>((ultima, registro) => {
+      const fecha = new Date(registro.fechaInicio).toISOString().slice(0, 10);
+      return !ultima || fecha > ultima ? fecha : ultima;
+    }, undefined);
+    const fechaMinima = ultimaFecha
+      ? new Date(`${ultimaFecha}T00:00:00.000Z`).getTime() + 24 * 60 * 60 * 1000
+      : new Date(`${today}T00:00:00.000Z`).getTime();
+    return new Date(Math.max(fechaMinima, new Date(`${today}T00:00:00.000Z`).getTime()))
+      .toISOString()
+      .slice(0, 10);
+  };
+
   const [formData, setFormData] = useState<Partial<CatalogItem> & { fechaInicio?: string; fechaFin?: string | null }>({
     instrumento: "",
     magnitud: "Masa",
@@ -420,12 +433,39 @@ const CatalogFormModal = ({
                 required
                 disabled={isSaving}
                 value={formData.precioVigente ?? 0}
-                onChange={(precioVigente) => setFormData({ ...formData, precioVigente })}
+                onChange={(precioVigente) => setFormData((actual) => {
+                  const precioBase = Number(initialData?.precioVigente ?? 0);
+                  const precioNuevo = Number(precioVigente);
+                  const inicioHistorico = initialData
+                    ? obtenerPrecioVigente(initialData.historialPrecios ?? [])?.fechaInicio
+                    : undefined;
+                  const fechaHistorica = inicioHistorico
+                    ? new Date(inicioHistorico).toISOString().slice(0, 10)
+                    : undefined;
+                  const empiezaNuevaVersion = Boolean(initialData) &&
+                    precioNuevo !== precioBase && actual.fechaInicio === fechaHistorica;
+                  const restauraVigencia = Boolean(initialData) &&
+                    precioNuevo === precioBase && actual.precioVigente !== precioBase &&
+                    actual.fechaInicio !== fechaHistorica;
+
+                  return {
+                    ...actual,
+                    precioVigente,
+                    ...(empiezaNuevaVersion && {
+                      fechaInicio: siguienteFechaDisponible(initialData?.historialPrecios),
+                    }),
+                    ...(restauraVigencia && { fechaInicio: fechaHistorica }),
+                  };
+                })}
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Fecha de Inicio</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                {initialData && formData.precioVigente !== initialData.precioVigente
+                  ? "Inicio de nueva vigencia"
+                  : "Fecha de Inicio"}
+              </label>
               <input
                 required
                 disabled={isSaving}

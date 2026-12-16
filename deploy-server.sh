@@ -9,7 +9,41 @@ CREDENTIALS_FILE="$ROOT_DIR/.deployment-credentials"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.server.yml"
 
 compose() {
-  docker compose --project-directory "$ROOT_DIR" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+  local files=(-f "$COMPOSE_FILE")
+  if grep -qE '^TLS_CERT_PATH=.+$' "$ENV_FILE" || grep -qE '^TLS_KEY_PATH=.+$' "$ENV_FILE"; then
+    grep -qE '^TLS_CERT_PATH=.+$' "$ENV_FILE" && grep -qE '^TLS_KEY_PATH=.+$' "$ENV_FILE" || {
+      echo 'Configure TLS_CERT_PATH y TLS_KEY_PATH juntos en .env.server.' >&2; return 1;
+    }
+    if ! grep -qE '^AUTH_URL=https://' "$ENV_FILE" || ! grep -qE '^FRONTEND_URL=https://' "$ENV_FILE" ||
+       ! grep -qE '^CORS_ORIGINS=https://' "$ENV_FILE" || ! grep -qE '^OBJECT_STORAGE_PUBLIC_ENDPOINT=https://' "$ENV_FILE"; then
+      echo 'Con TLS, configure las URL de acceso, CORS y almacenamiento con HTTPS en .env.server.' >&2; return 1
+    fi
+    python3 - "$ENV_FILE" <<'PY' || return 1
+from pathlib import Path
+import sys
+
+values = {}
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if '=' in line and not line.lstrip().startswith('#'):
+        key, value = line.split('=', 1)
+        values[key.strip()] = value.strip().strip('"\'')
+for key in ('TLS_CERT_PATH', 'TLS_KEY_PATH'):
+    path = Path(values.get(key, ''))
+    if not path.is_absolute() or not path.is_file():
+        print(f'{key} debe señalar un archivo existente mediante una ruta absoluta.', file=sys.stderr)
+        sys.exit(1)
+PY
+    files+=(-f "$ROOT_DIR/docker-compose.server.tls.yml")
+  fi
+  docker compose --project-directory "$ROOT_DIR" --env-file "$ENV_FILE" "${files[@]}" "$@"
+}
+
+prepare_frontend_mountpoints() {
+  # Los destinos de montajes secundarios deben existir en el bind de solo lectura.
+  mkdir -p "$ROOT_DIR/Frontend/.next" "$ROOT_DIR/Frontend/.cache" "$ROOT_DIR/Frontend/public/generated"
+  if [[ ! -f "$ROOT_DIR/Frontend/next-env.d.ts" ]]; then
+    printf '%s\n' '/// <reference types="next" />' '/// <reference types="next/image-types/global" />' > "$ROOT_DIR/Frontend/next-env.d.ts"
+  fi
 }
 
 ensure_smtp_config() {
@@ -52,21 +86,94 @@ if values.get('SMTP_HOST', 'smtp.gmail.com') != 'smtp.gmail.com' or values.get('
 PY
 }
 
+upgrade_storage_config() {
+  python3 - "$ENV_FILE" "$APP_HOST" <<'PY'
+import os
+import secrets
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+host = sys.argv[2]
+lines = path.read_text().splitlines()
+values = {}
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith('#') and '=' in stripped:
+        key, value = stripped.split('=', 1)
+        values[key.strip()] = value.strip().strip('"\'')
+
+if not values.get('OBJECT_STORAGE_ACCESS_KEY'):
+    values['OBJECT_STORAGE_ACCESS_KEY'] = f"metrologia-app-{secrets.token_hex(8)}"
+if not values.get('OBJECT_STORAGE_SECRET_KEY'):
+    values['OBJECT_STORAGE_SECRET_KEY'] = secrets.token_hex(32)
+if not values.get('OBJECT_STORAGE_BACKUP_ACCESS_KEY'):
+    values['OBJECT_STORAGE_BACKUP_ACCESS_KEY'] = f"metrologia-backup-{secrets.token_hex(8)}"
+if not values.get('OBJECT_STORAGE_BACKUP_SECRET_KEY'):
+    values['OBJECT_STORAGE_BACKUP_SECRET_KEY'] = secrets.token_hex(32)
+if not values.get('OBJECT_STORAGE_BOOTSTRAP_ACCESS_KEY'):
+    values['OBJECT_STORAGE_BOOTSTRAP_ACCESS_KEY'] = f"metrologia-bootstrap-{secrets.token_hex(8)}"
+if not values.get('OBJECT_STORAGE_BOOTSTRAP_SECRET_KEY'):
+    values['OBJECT_STORAGE_BOOTSTRAP_SECRET_KEY'] = secrets.token_hex(32)
+values.setdefault('OBJECT_STORAGE_BUCKET_NAME', 'documentos-metrologia')
+values.setdefault('OBJECT_STORAGE_BUCKET_BACKUP_DB', 'backups-postgres')
+values.setdefault('OBJECT_STORAGE_BUCKET_BACKUP_FILES', 'backups-archivos')
+values['OBJECT_STORAGE_PUBLIC_ENDPOINT'] = values.get('OBJECT_STORAGE_PUBLIC_ENDPOINT') or f'http://{host}'
+managed = {
+    'OBJECT_STORAGE_ACCESS_KEY', 'OBJECT_STORAGE_SECRET_KEY',
+    'OBJECT_STORAGE_BACKUP_ACCESS_KEY', 'OBJECT_STORAGE_BACKUP_SECRET_KEY',
+    'OBJECT_STORAGE_BOOTSTRAP_ACCESS_KEY', 'OBJECT_STORAGE_BOOTSTRAP_SECRET_KEY',
+    'OBJECT_STORAGE_BUCKET_NAME', 'OBJECT_STORAGE_BUCKET_BACKUP_DB',
+    'OBJECT_STORAGE_BUCKET_BACKUP_FILES', 'OBJECT_STORAGE_PUBLIC_ENDPOINT',
+}
+rendered, written = [], set()
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith('#') and '=' in stripped:
+        key = stripped.split('=', 1)[0].strip()
+        if key.startswith('MINIO_'):
+            continue
+        if key in managed:
+            if key not in written:
+                rendered.append(f'{key}={values[key]}')
+                written.add(key)
+            continue
+    rendered.append(line)
+for key in sorted(managed - written):
+    rendered.append(f'{key}={values[key]}')
+
+fd, tmp_name = tempfile.mkstemp(prefix='.env.server.', dir=path.parent, text=True)
+try:
+    with os.fdopen(fd, 'w') as output:
+        output.write('\n'.join(rendered).rstrip() + '\n')
+    os.chmod(tmp_name, 0o600)
+    os.replace(tmp_name, path)
+finally:
+    if os.path.exists(tmp_name):
+        os.unlink(tmp_name)
+PY
+  chmod 600 "$ENV_FILE"
+}
+
 generate_config() {
   if [[ -e "$ENV_FILE" ]]; then
     chmod 600 "$ENV_FILE"
+    upgrade_storage_config
     return
   fi
 
   command -v openssl >/dev/null || { echo "Falta openssl en la VM." >&2; exit 1; }
-  local pg_password auth_secret internal_secret minio_user minio_password minio_app_user minio_app_password director_password
+  local pg_password auth_secret internal_secret storage_access_key storage_secret_key backup_access_key backup_secret_key bootstrap_access_key bootstrap_secret_key director_password
   pg_password="$(openssl rand -hex 24)"
   auth_secret="$(openssl rand -hex 32)"
   internal_secret="$(openssl rand -hex 32)"
-  minio_user="metrologia-root-$(openssl rand -hex 4)"
-  minio_password="$(openssl rand -hex 24)"
-  minio_app_user="metrologia-app-$(openssl rand -hex 4)"
-  minio_app_password="$(openssl rand -hex 24)"
+  storage_access_key="metrologia-app-$(openssl rand -hex 8)"
+  storage_secret_key="$(openssl rand -hex 32)"
+  backup_access_key="metrologia-backup-$(openssl rand -hex 8)"
+  backup_secret_key="$(openssl rand -hex 32)"
+  bootstrap_access_key="metrologia-bootstrap-$(openssl rand -hex 8)"
+  bootstrap_secret_key="$(openssl rand -hex 32)"
   director_password="$(openssl rand -hex 24)"
 
   umask 077
@@ -77,14 +184,19 @@ DATABASE_URL_LOCAL=postgresql://metrologia_app:$pg_password@postgres_db:5432/met
 AUTH_SECRET=$auth_secret
 INTERNAL_API_SECRET=$internal_secret
 DIRECTOR_DEFAULT_PASSWORD=$director_password
-MINIO_ROOT_USER=$minio_user
-MINIO_ROOT_PASSWORD=$minio_password
-MINIO_ACCESS_KEY=$minio_app_user
-MINIO_SECRET_KEY=$minio_app_password
+OBJECT_STORAGE_ACCESS_KEY=$storage_access_key
+OBJECT_STORAGE_SECRET_KEY=$storage_secret_key
+OBJECT_STORAGE_BACKUP_ACCESS_KEY=$backup_access_key
+OBJECT_STORAGE_BACKUP_SECRET_KEY=$backup_secret_key
+OBJECT_STORAGE_BOOTSTRAP_ACCESS_KEY=$bootstrap_access_key
+OBJECT_STORAGE_BOOTSTRAP_SECRET_KEY=$bootstrap_secret_key
+OBJECT_STORAGE_BUCKET_NAME=documentos-metrologia
+OBJECT_STORAGE_BUCKET_BACKUP_DB=backups-postgres
+OBJECT_STORAGE_BUCKET_BACKUP_FILES=backups-archivos
 AUTH_URL=http://$APP_HOST
 FRONTEND_URL=http://$APP_HOST
 CORS_ORIGINS=http://$APP_HOST
-MINIO_PUBLIC_ENDPOINT=http://$APP_HOST
+OBJECT_STORAGE_PUBLIC_ENDPOINT=http://$APP_HOST
 EOF
   chmod 600 "$ENV_FILE"
 
@@ -126,6 +238,7 @@ case "${1:-start}" in
     command -v docker >/dev/null || { echo "Instale Docker Engine y el plugin Docker Compose v2." >&2; exit 1; }
     docker compose version >/dev/null || { echo "Instale el plugin Docker Compose v2." >&2; exit 1; }
     generate_config
+    prepare_frontend_mountpoints
     ensure_smtp_config
     validate_smtp_config
     if ! getent ahostsv4 "$APP_HOST" | awk '{print $1}' | grep -Eq '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'; then
@@ -135,7 +248,11 @@ case "${1:-start}" in
     echo "DNS interno detectado para $APP_HOST."
     compose config --quiet
     compose up -d --build
-    echo "Servicio iniciado en http://$APP_HOST (acceso solo según el firewall de la red USC)."
+    if grep -qE '^TLS_CERT_PATH=.+$' "$ENV_FILE"; then
+      echo "Servicio iniciado en https://$APP_HOST (acceso según el firewall de la red USC)."
+    else
+      echo "Servicio iniciado en http://$APP_HOST (acceso según el firewall de la red USC)."
+    fi
     echo "El envío de correo usa la cuenta Gmail configurada en .env.smtp y puede llegar a destinatarios reales."
     echo "Credenciales iniciales: ./deploy-server.sh credentials"
     ;;

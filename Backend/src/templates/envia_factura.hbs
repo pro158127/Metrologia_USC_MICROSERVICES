@@ -25,6 +25,16 @@
         {{#if numeroCotizacion}}<p><strong>Cotización:</strong> {{numeroCotizacion}}</p>{{/if}}
         <p><strong>Valor:</strong> {{valorFactura}}</p>
       </div>
+      {{#if lineasNoFacturadas.length}}
+      <div class="info-card">
+        <p><strong>Instrumentos no calibrados ni facturados</strong></p>
+        <ul>
+          {{#each lineasNoFacturadas}}
+          <li><strong>{{instrumento}}:</strong> {{motivo}}</li>
+          {{/each}}
+        </ul>
+      </div>
+      {{/if}}
       <p>El PDF de la factura se encuentra adjunto a este correo. Para consultas, comuníquese con el Laboratorio de Metrología.</p>
     </div>
     <div class="footer">

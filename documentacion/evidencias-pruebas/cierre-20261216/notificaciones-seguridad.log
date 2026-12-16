@@ -1,0 +1,22 @@
+TAP version 13
+# 🔈 PostgreSQL (LOCAL) escuchando "cambio_tablas" con éxito.
+# 👤 Socket jyhvmXi-KavTpKAgAAAA autenticado (userId=2) unido a user_room_2
+# 👤 Socket 4PvMRiUgO0lZ9AEtAAAB autenticado (userId=3) unido a user_room_3
+# ❌ Cliente desconectado: jyhvmXi-KavTpKAgAAAA
+# ❌ Cliente desconectado: 4PvMRiUgO0lZ9AEtAAAB
+# 🔌 Listener de PostgreSQL desconectado correctamente.
+# Subtest: notificaciones: aislamiento HTTP y Socket.IO entre dos cuentas
+ok 1 - notificaciones: aislamiento HTTP y Socket.IO entre dos cuentas
+  ---
+  duration_ms: 2392.109184
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2813.059813

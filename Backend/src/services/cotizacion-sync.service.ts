@@ -211,12 +211,16 @@ export async function sincronizarCotizacionDesdeRecepcion(
   for (const [clave, fila] of grupos) {
     const existente = lineasDelSitio.find((linea) => claveComercial(linea) === clave) ??
       (modo === 'reconciliar' ? lineasDelSitio.find((linea) =>
-        !idsVigentes.has(linea.idDetalle) && new Prisma.Decimal(linea.valorUnitario).lte(0) &&
+        !idsVigentes.has(linea.idDetalle) &&
+        (new Prisma.Decimal(linea.valorUnitario).lte(0) || detallesPorId.get(linea.idDetalle)?.CANTIDAD === 0) &&
         claveComercial({ ...linea, valorUnitario: fila.valorUnitario }) === clave) : undefined);
     const cantidad = fila.cantidad + (modo === 'agregar' && existente ? detallesPorId.get(existente.idDetalle)!.CANTIDAD : 0);
     const idsUnidades = modo === 'agregar' && existente
       ? [...existente.idsUnidades, ...fila.idsUnidades]
       : fila.idsUnidades;
+    const precioOriginalLineaCero = existente && detallesPorId.get(existente.idDetalle)?.CANTIDAD === 0
+      ? detallesPorId.get(existente.idDetalle)!.VALOR_UNITARIO
+      : fila.valorUnitario;
     const datos = {
       EQUIPO_DESCRIPCION: fila.nombre,
       TIPO_SERVICIO: fila.tipoServicio,
@@ -224,8 +228,8 @@ export async function sincronizarCotizacionDesdeRecepcion(
       NORMA_TECNICA: fila.norma,
       CANTIDAD: cantidad,
       ID_UNIDADES: idsUnidades.sort(),
-      VALOR_UNITARIO: fila.valorUnitario,
-      VALOR_TOTAL: calcularValorDetalle(cantidad, fila.valorUnitario),
+      VALOR_UNITARIO: precioOriginalLineaCero,
+      VALOR_TOTAL: calcularValorDetalle(cantidad, precioOriginalLineaCero),
       activacion: true,
     };
     if (existente) {
@@ -242,7 +246,9 @@ export async function sincronizarCotizacionDesdeRecepcion(
     }
   }
   for (const linea of lineasDelSitio) {
-    if (modo === 'reconciliar' && !idsVigentes.has(linea.idDetalle)) {
+    const detalleActual = detallesPorId.get(linea.idDetalle);
+    const conservarLineaCero = Boolean(detalleActual && detalleActual.CANTIDAD === 0 && detalleActual.VALOR_TOTAL.isZero());
+    if (modo === 'reconciliar' && !idsVigentes.has(linea.idDetalle) && !conservarLineaCero) {
       await tx.cotizacion_detalles.update({ where: { ID_DETALLE: linea.idDetalle }, data: { activacion: false } });
     }
   }
@@ -294,7 +300,10 @@ export async function retirarUnidadesDeCotizacion(
     const valor = calcularValorDetalle(Math.max(0, cantidad), detalle.VALOR_UNITARIO);
     await tx.cotizacion_detalles.update({
       where: { ID_DETALLE: detalle.ID_DETALLE },
-      data: { CANTIDAD: Math.max(0, cantidad), ID_UNIDADES: restantes, VALOR_TOTAL: valor, activacion: cantidad > 0 },
+      // Keep a zero-quantity line active so the existing quote template can
+      // still render the instrument/service row with a zero amount. The
+      // receipt remains the source of truth for the excluded unit and reason.
+      data: { CANTIDAD: Math.max(0, cantidad), ID_UNIDADES: restantes, VALOR_TOTAL: valor, activacion: true },
     });
     subtotal = subtotal.plus(valor);
     cambio = true;

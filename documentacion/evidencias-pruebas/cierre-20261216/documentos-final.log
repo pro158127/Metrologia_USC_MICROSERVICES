@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: los documentos y Excel históricos de OT respetan permisos en PostgreSQL
+ok 1 - los documentos y Excel históricos de OT respetan permisos en PostgreSQL
+  ---
+  duration_ms: 6150.807796
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7084.403761

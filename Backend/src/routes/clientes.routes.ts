@@ -3,6 +3,7 @@ import { Estados, Prisma } from '@prisma/client';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../lib/errors.js';
 import { assertPermission } from '../lib/permissions.js';
+import { validarArchivoSubidoPorUsuario } from '../services/documento-acceso.service.js';
 import {
   actualizarClienteBodySchema,
   cambiarEstadoClienteBodySchema,
@@ -58,6 +59,7 @@ export default async function clientesRoutes(fastify: FastifyInstance) {
 
       const rutDocumento = await fastify.prisma.documentos.findUnique({ where: { ID_DOCUMENTO: body.idRutDocumento } });
       if (!rutDocumento) throw new AppError(400, 'El documento RUT no existe. Adjunta un RUT válido antes de crear el cliente.');
+      validarArchivoSubidoPorUsuario(request, rutDocumento.RUTA_URL);
       if (rutDocumento.ID_COTIZACION_FK || rutDocumento.ID_ORDEN_TRABAJO_FK || rutDocumento.ID_RECEPCION_FK || rutDocumento.ID_PLANTILLA_FK || !/^application\/pdf$|^image\/(png|jpeg)$/.test(rutDocumento.MIME_TYPE)) {
         throw new AppError(400, 'El documento debe ser un PDF o imagen RUT sin asociación previa a otro módulo.');
       }
@@ -168,6 +170,9 @@ export default async function clientesRoutes(fastify: FastifyInstance) {
       if (body.idRutDocumento !== undefined) {
         const documento = await fastify.prisma.documentos.findUnique({ where: { ID_DOCUMENTO: body.idRutDocumento } });
         if (!documento) throw new AppError(400, 'El documento RUT no existe.');
+        if (body.idRutDocumento !== clienteActual.ID_RUT_DOCUMENTO_FK) {
+          validarArchivoSubidoPorUsuario(request, documento.RUTA_URL);
+        }
         if (documento.ID_COTIZACION_FK || documento.ID_ORDEN_TRABAJO_FK || documento.ID_RECEPCION_FK || documento.ID_PLANTILLA_FK || !/^application\/pdf$|^image\/(png|jpeg)$/.test(documento.MIME_TYPE)) {
           throw new AppError(400, 'El documento debe ser un PDF o imagen RUT sin asociación previa a otro módulo.');
         }
@@ -409,6 +414,10 @@ export default async function clientesRoutes(fastify: FastifyInstance) {
 
       if (!body.nombre || !body.rutaUrl || !body.mimeType) {
         throw new AppError(400, 'Faltan campos obligatorios (nombre, rutaUrl o mimeType).');
+      }
+      validarArchivoSubidoPorUsuario(request, body.rutaUrl);
+      if (body.idCotizacion || body.idOrdenTrabajo || body.idRecepcion || body.idPlantilla) {
+        throw new AppError(403, 'Vincula los documentos desde el módulo correspondiente.');
       }
 
       const nuevoDocumento = await fastify.prisma.$transaction(async (tx) => {

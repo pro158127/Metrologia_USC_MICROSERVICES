@@ -56,7 +56,18 @@
       </table>
       {{/if}}
 
-      <p style="font-size: 13px; color: #666;">Los certificados y, cuando aplique, los comprobantes de pago se encuentran adjuntos a este mensaje. La factura se gestiona en un correo separado dirigido al correo de facturación registrado.</p>
+      {{#if instrumentosNoCalibrables.length}}
+      <div class="info-card">
+        <p><strong>Instrumentos que no se calibraron</strong></p>
+        <ul>
+          {{#each instrumentosNoCalibrables}}
+          <li><strong>{{instrumento}}:</strong> {{motivo}}</li>
+          {{/each}}
+        </ul>
+      </div>
+      {{/if}}
+
+      <p style="font-size: 13px; color: #666;">Los certificados, la factura y, cuando aplique, los comprobantes de pago se encuentran adjuntos a este mensaje. La factura también se envía en un correo separado al correo de facturación registrado.</p>
     </div>
 
     <div class="footer">

@@ -15,13 +15,33 @@ import { fastifyRequest, FastifyHttpError } from "@/app/lib/api/fastifyClient";
 export interface EnvioCorreoCotizacion {
   id: number;
   tipo: string;
+  modulo: string;
   destinatario: string;
+  destinatarioActual: string | null;
+  puedeReenviarDestinatario: boolean;
   asunto: string;
   estado: string;
   ultimoError: string | null;
   intentos: number;
   creadoAt: string | Date;
   enviadoAt: string | Date | null;
+}
+
+export async function reenviarEnvioCorreoDestinatarioActual(
+  idCotizacion: number,
+  idEnvio: number,
+): Promise<ActionResponse<{ idEnvio: number; destinatario: string }>> {
+  const session = await auth();
+  if (!session?.user) return { ok: false, error: 'No autenticado' };
+  try {
+    return await fastifyRequest<ActionResponse<{ idEnvio: number; destinatario: string }>>(
+      session,
+      `/api/v1/cotizaciones/${idCotizacion}/envios-correo/${idEnvio}/reenviar-destinatario`,
+      { method: 'POST', body: {} },
+    );
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'No se pudo programar el reenvío al correo actualizado' };
+  }
 }
 
 export async function obtenerTrazabilidadComercialCotizacion(idCotizacion: number): Promise<EventoSeguimientoCotizacion[]> {

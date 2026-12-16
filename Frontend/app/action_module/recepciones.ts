@@ -156,6 +156,7 @@ export async function actualizarRecepcion(
 
 export interface RespuestaSoftDelete {
   grupoDesactivado?: boolean;
+  cotizacionRechazada?: boolean;
   ok: boolean;
   message?: string;
   error?: string;
@@ -199,6 +200,20 @@ export async function eliminarInstrumentoRecepcionConMotivo(
   } catch (error) {
     console.error('Error al eliminar instrumento con motivo:', error);
     return { ok: false, error: (error as Error).message || 'Error al eliminar el instrumento' };
+  }
+}
+
+export async function reactivarInstrumentoRecepcion(idRecepcion: number, idInstrumento: number): Promise<RespuestaSoftDelete> {
+  try {
+    const session = await auth();
+    return await fastifyRequest<RespuestaSoftDelete>(
+      session,
+      `/api/v1/recepciones/${idRecepcion}/instrumentos/${idInstrumento}/reactivar`,
+      { method: 'POST' },
+    );
+  } catch (error) {
+    console.error('Error al reactivar instrumento:', error);
+    return { ok: false, error: (error as Error).message || 'Error al reactivar el instrumento' };
   }
 }
 

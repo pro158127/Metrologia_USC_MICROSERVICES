@@ -425,8 +425,8 @@ export default function TemplatesMappingPage() {
 
             if(resul1.succes && rsesult2.succes){
 
-              const dowload1=await downloadFromPresignedUrl(resul1.url??"","test")
-              const dowload2=await downloadFromPresignedUrl(resul1.url??"","test")
+              const dowload1=await downloadFromPresignedUrl(resul1.url??"","plantilla_prueba.pdf")
+              const dowload2=await downloadFromPresignedUrl(rsesult2.url??"","plantilla_prueba.xlsx")
               if(dowload1&&dowload2){
                 toast.success("Se ha descargado con exito")
 

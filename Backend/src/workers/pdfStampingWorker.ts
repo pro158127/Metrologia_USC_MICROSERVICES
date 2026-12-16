@@ -3,7 +3,7 @@
 import 'dotenv/config';
 import { Worker } from 'bullmq';
 import { PrismaClient } from '@prisma/client';
-import { getObjectBuffer, uploadBuffer, deleteObject } from '../lib/minioClient.js';
+import { getObjectBuffer, uploadBuffer, deleteObject } from '../lib/objectStorageClient.js';
 import {
   STAMP_PDF_QUEUE,
   TEMPLATE_CACHE_TTL_SECONDS,
@@ -11,6 +11,7 @@ import {
   StampPdfJobData,
 } from '../lib/queue/queue.js';
 import { stampDocumentWithSeal } from '../services/pdf-stamper.service.js';
+import { randomUUID } from 'node:crypto';
 
 const TEMPLATE_CACHE_PREFIX = 'sello:template:';
 
@@ -83,7 +84,9 @@ async function processStampJob(jobData: StampPdfJobData): Promise<{ outputKey: s
   });
 
   const outputBytes = Buffer.from(result.bytes);
-  const outputKey = `stamped-documents/${outputDocumentName}`;
+  if (!Number.isSafeInteger(jobData.usuarioId) || jobData.usuarioId <= 0) throw new Error('Falta el usuario solicitante.');
+  const nombreSeguro = outputDocumentName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const outputKey = `stamped-documents/usuario-${jobData.usuarioId}/${randomUUID()}_${nombreSeguro}`;
   await uploadBuffer(outputKey, outputBytes, 'application/pdf', {
     originalName: outputDocumentName,
   });

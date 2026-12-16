@@ -6,7 +6,7 @@ import { fastifyRequest } from '@/app/lib/api/fastifyClient';
 /**
  * Genera una URL de visualización/descarga que sirve el archivo a través del
  * proxy autenticado de Next.js en lugar de exponer URLs firmadas de
- * MinIO. Evita los problemas de firma/host del túnel y de CORS.
+ * almacenamiento S3 compatible. Evita los problemas de firma/host del túnel y de CORS.
  */
 export async function generarUrlArchivo(s3Key: string): Promise<string | null> {
   try {
@@ -27,7 +27,7 @@ export interface SubirArchivoResult {
   error?: string;
 }
 
-/** Sube un archivo a MinIO (con autenticación) y devuelve su key. */
+/** Sube un archivo al almacenamiento S3 (con autenticación) y devuelve su key. */
 export async function subirArchivoDocumento(
   file: File,
   nombreArchivo?: string

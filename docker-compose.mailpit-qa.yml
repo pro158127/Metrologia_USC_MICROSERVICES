@@ -1,0 +1,13 @@
+# Sobrecapa local para QA: solo el worker que consume email_queue_jobs habla
+# con el Mailpit de QA ya conectado a la red metrologia-local_metrologia_net.
+# SMTP_USER/PASSWORD vacíos evitan reutilizar las credenciales Gmail de .env.smtp.
+services:
+  worker_datos:
+    environment:
+      SMTP_HOST: codex-qa-mailpit
+      SMTP_PORT: "587"
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: "Metrología QA <qa@metrologia.invalid>"
+      OUTLOOK_USER: ""
+      OUTLOOK_APP_PASSWORD: ""

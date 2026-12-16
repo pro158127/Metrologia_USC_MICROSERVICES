@@ -56,11 +56,11 @@ async function bootstrap() {
     limits: { fileSize: 15 * 1024 * 1024 },
   });
 
-  // Asegura que el bucket de MinIO exista antes de exponer las rutas de subida.
+  // Asegura que el bucket S3 exista antes de exponer las rutas de subida.
   try {
     await asegurarBucketExiste(s3Client, BUCKET_NAME);
   } catch (err: any) {
-    fastify.log.warn(`[minio] No se pudo verificar/crear el bucket ${BUCKET_NAME}: ${err?.message ?? err}`);
+    fastify.log.warn(`[almacenamiento] No se pudo verificar/crear el bucket ${BUCKET_NAME}: ${err?.message ?? err}`);
   }
 
   // 2. Infraestructura & Plugins Globales

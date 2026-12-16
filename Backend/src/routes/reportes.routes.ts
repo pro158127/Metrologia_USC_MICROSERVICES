@@ -4,12 +4,12 @@ import { FastifyInstance, type FastifyRequest } from 'fastify';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { obtenerDatosReporte, obtenerReporteAuditoriaFactura } from '../services/reportes.service.js';
 import { getReportesQueue } from '../lib/queue/queue.js';
-import { deleteObject, uploadBuffer } from '../lib/minioClient.js';
+import { deleteObject, uploadBuffer } from '../lib/objectStorageClient.js';
 import { randomUUID } from 'node:crypto';
 import { idTrabajoPdfFactura } from '../services/factura-pago.service.js';
 import { AppError } from '../lib/errors.js';
 import { assertAnyPermission, assertPermission } from '../lib/permissions.js';
-import { getObjectStream } from '../lib/minioClient.js';
+import { getObjectStream } from '../lib/objectStorageClient.js';
 import {
   exportarReporteBodySchema,
   reporteDescargaQuerySchema,
@@ -306,7 +306,7 @@ export default async function reportesRoutes(fastify: FastifyInstance) {
     }
   );
 
-  // La descarga se sirve desde el backend: MinIO se consulta internamente y
+  // La descarga se sirve desde el backend: el almacenamiento se consulta internamente y
   // nunca se expone al navegador una URL firmada cuyo host cruce el túnel.
   app.get(
     '/api/v1/reportes/job/:jobId/download',

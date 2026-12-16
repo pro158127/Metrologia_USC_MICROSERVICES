@@ -30,6 +30,7 @@ import {
 } from "@/app/action_module/envios";
 import { generarUrlArchivo } from "@/app/action_module/archivos";
 import { validarArchivo } from "@/app/lib/upload";
+import PdfPreview from "@/app/components/PdfPreview";
 
 const formatFecha = (fecha: string | Date | null) => {
   if (!fecha) return "—";
@@ -75,7 +76,7 @@ const PdfViewerModal: React.FC<{
             {cargando ? "Generando visor..." : "No se pudo cargar el documento."}
           </div>
         ) : (
-          <iframe src={url} title={titulo} className="w-full h-full border-none" />
+          <PdfPreview url={url} title={titulo} />
         )}
       </div>
     </div>
@@ -199,6 +200,7 @@ const GestionPanel: React.FC<{
   const ultimoCorreoCertificados = docs?.ultimoCorreoCertificados;
   const ultimoCorreoFactura = docs?.ultimoCorreoFactura;
   const estadosCorreo = [ultimoCorreoCertificados?.estado, ultimoCorreoFactura?.estado];
+  const enviosCompletados = estadosCorreo.length === 2 && estadosCorreo.every((estado) => estado === "ENVIADO");
   const confirmacionPendiente = estadosCorreo.includes("RESULTADO_INCIERTO");
   const envioPendiente = estadosCorreo.some((estado) => estado === "PENDIENTE" || estado === "EN_PROCESO");
   useEffect(() => {
@@ -209,7 +211,7 @@ const GestionPanel: React.FC<{
   const correoDestino = docs?.correo ?? "";
   const correoFacturaDestino = docs?.correoFactura ?? "";
   const puedeEnviar = todosAprobados && selladoPendiente.length === 0 && tieneComprobante &&
-    !envioPendiente && (!confirmacionPendiente || confirmarNoRecibido) &&
+    !envioPendiente && !enviosCompletados && (!confirmacionPendiente || confirmarNoRecibido) &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoDestino.trim()) &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoFacturaDestino.trim());
 
@@ -448,8 +450,8 @@ const GestionPanel: React.FC<{
                   }`}
                 >
                   {enviando ? <RefreshCw size={15} className="animate-spin" /> : <Send size={15} />}
-                  {enviando || envioPendiente ? "Enviando..." : estadosCorreo.includes("FALLIDO")
-                    ? "Reintentar envíos pendientes" : estadosCorreo.every((estado) => estado === "ENVIADO") ? "Confirmar despacho" : "Enviar certificados y factura"}
+                  {enviosCompletados ? "Envío completado" : enviando || envioPendiente ? "Enviando..." : estadosCorreo.includes("FALLIDO")
+                    ? "Reintentar envíos pendientes" : "Enviar certificados y factura"}
                 </button>
                 </div>
               )}

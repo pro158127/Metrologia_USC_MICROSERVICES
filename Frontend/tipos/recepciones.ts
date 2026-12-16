@@ -26,6 +26,9 @@ export interface FilaInstrumento {
   idUnidad?: string | null;
   calibracionIniciada?: boolean;
   certificadoAprobado?: boolean;
+  datosAprobadosOriginales?: Partial<Record<"marca" | "modelo" | "serie" | "codigoInterno" | "resolucion", string>>;
+  estadoCalibracion?: string | null;
+  motivoNoCalibrable?: string | null;
   item?: number | null;
   instrumento: string;
   tipoServicio: string;
@@ -124,6 +127,7 @@ export interface TablaInstrumentosProps {
   ) => void;
   onAgregarFila: () => void;
   onEliminarFila: (index: number) => void;
+  onReactivarFila: (index: number) => void;
 }
 
 export interface InspeccionYFirmasSectionProps {

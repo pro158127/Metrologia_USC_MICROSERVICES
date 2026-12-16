@@ -622,6 +622,7 @@ export const estadoOtEnum = z.enum([
 
 export const consolidarOtBodySchema = z.object({
   codigoActual: z.string().optional(),
+  notificarCliente: z.boolean().optional().default(false),
   observaciones: z.string().trim().nullable().optional(),
   // Datos diligenciados por el cliente, guardados como snapshot de la OT.
   razonSocialCert: z.string().nullable().optional(),

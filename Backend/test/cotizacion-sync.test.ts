@@ -138,13 +138,16 @@ test('rechaza tarifa inexistente o ambigua antes de reemplazar las líneas vigen
 });
 
 
-test('desactivar un grupo retira solo sus unidades y respeta el precio del sitio restante', async () => {
+test('retirar un grupo conserva su línea en cero y respeta el precio del sitio restante', async () => {
   const mock = fakeTx({ details: [
     detalle({ ID_DETALLE: 1, sitio: 'LABORATORIO', CANTIDAD: 2, ID_UNIDADES: ['lab-1', 'lab-2'], VALOR_TOTAL: new Prisma.Decimal(1000) }),
     detalle({ ID_DETALLE: 2, sitio: 'CLIENTE', CANTIDAD: 1, ID_UNIDADES: ['cliente-1'], VALOR_TOTAL: new Prisma.Decimal(500) }),
   ] });
   assert.equal(await retirarUnidadesDeCotizacion(mock.tx, 4, ['cliente-1']), true);
-  assert.equal(mock.details[1].activacion, false);
+  assert.equal(mock.details[1].activacion, true);
+  assert.equal(mock.details[1].CANTIDAD, 0);
+  assert.deepEqual(mock.details[1].ID_UNIDADES, []);
+  assert.equal(mock.details[1].VALOR_TOTAL.toFixed(2), '0.00');
   assert.deepEqual(mock.details[0].ID_UNIDADES, ['lab-1', 'lab-2']);
   assert.equal((mock.getQuoteUpdate()?.MONTO_TOTAL as Prisma.Decimal).toFixed(2), '990.00');
   assert.equal(await retirarUnidadesDeCotizacion(mock.tx, 4, ['cliente-1']), false);
@@ -234,6 +237,7 @@ test('retirar una unidad no reconstruye los equipos con discrepancias de sitio n
   })), [
     { unidades: ['tensiometro'], sitio: 'CLIENTE', total: '89250.00' },
     { unidades: ['surgybone'], sitio: 'LABORATORIO', total: '126000.00' },
+    { unidades: [], sitio: 'LABORATORIO', total: '0.00' },
   ]);
   assert.equal((mock.getQuoteUpdate()?.MONTO_TOTAL as Prisma.Decimal).toFixed(2), '215250.00');
 });

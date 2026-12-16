@@ -8,8 +8,10 @@ import {
   AreaBoxDTO,
   WatermarkAreaDTO,
 } from './pdf-stamper.service.js';
-import { deleteObject, getObjectBuffer, uploadBuffer } from '../lib/minioClient.js';
+import { deleteObject, getObjectBuffer, uploadBuffer } from '../lib/objectStorageClient.js';
 import type { CertificateComposeJobData } from '../lib/queue/queue.js';
+import { esAcreditado } from './acreditacion.service.js';
+export { esAcreditado } from './acreditacion.service.js';
 
 const GENERATED_PREFIX = 'certificados-generados/';
 
@@ -17,7 +19,7 @@ function isHttpUrl(value: string): boolean {
   return /^https?:\/\//i.test(value);
 }
 
-/** Resuelve una referencia (S3/MinIO key o URL) a bytes binarios del PDF. */
+/** Resuelve una referencia S3-compatible o URL a bytes binarios del PDF. */
 export async function resolvePdfBuffer(keyOrUrl: string): Promise<Uint8Array> {
   if (isHttpUrl(keyOrUrl)) {
     const response = await fetch(keyOrUrl);
@@ -30,11 +32,6 @@ export async function resolvePdfBuffer(keyOrUrl: string): Promise<Uint8Array> {
 }
 
 /** Determina si un tipo de servicio corresponde a una calibración acreditada. */
-export function esAcreditado(tipoServicio?: string | null): boolean {
-  if (!tipoServicio) return false;
-  const t = tipoServicio.trim().toUpperCase();
-  return t.includes('ACREDITAD') && !t.includes('NO ACREDITAD');
-}
 
 /**
  * Infiere la plantilla de sello a usar evaluando el `tipo_servicio` del detalle.
@@ -80,8 +77,8 @@ export async function seleccionarPlantillaSello(
   return inferirPlantillaSello(prisma, tipoServicio);
 }
 
-/** Compila plantilla + documento y sube el PDF resultante a MinIO. */
-export async function composeCertificateToMinio(data: CertificateComposeJobData) {
+/** Compila plantilla + documento y sube el PDF al almacenamiento de objetos. */
+export async function composeCertificateToObjectStorage(data: CertificateComposeJobData) {
   const [templateBuffer, documentBuffer] = await Promise.all([
     resolvePdfBuffer(data.templatePdfKeyOrUrl),
     resolvePdfBuffer(data.documentPdfKeyOrUrl),
@@ -94,12 +91,15 @@ export async function composeCertificateToMinio(data: CertificateComposeJobData)
       documentArea: data.documentArea,
       watermarkAreas: data.watermarkAreas ?? [],
       pageRange: data.pageRange,
-      documentOpacity: 0.88,
+      documentOpacity: 1,
     },
   });
 
   const outputName = data.outputName || `certificado_${Date.now()}.pdf`;
-  const outputKey = `${GENERATED_PREFIX}${Date.now()}_${outputName}`;
+  const nombreSeguro = outputName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const outputKey = data.usuarioId
+    ? `${GENERATED_PREFIX}usuario-${data.usuarioId}/${randomUUID()}_${nombreSeguro}`
+    : `${GENERATED_PREFIX}${randomUUID()}_${nombreSeguro}`;
   await uploadBuffer(outputKey, Buffer.from(result.bytes), 'application/pdf', {
     originalName: outputName,
   });
@@ -171,12 +171,8 @@ export async function generarCertificadoFinal(
     throw new Error('La plantilla de sello no está disponible. El certificado aún requiere sellado.');
   }
 
-  const documentArea = (plantilla.DOCUMENT_AREA as unknown as AreaBoxDTO) ?? {
-    x: 0,
-    y: 0,
-    width: 100,
-    height: 100,
-  };
+  const documentArea = plantilla.DOCUMENT_AREA as unknown as AreaBoxDTO | null;
+  if (!documentArea) throw new Error('La plantilla de sello no tiene un área de documento mapeada.');
   const watermarkAreas = ((plantilla.WATERMARK_AREAS as unknown as WatermarkAreaDTO[]) ?? []).filter(
     (wm) => wm && wm.box && wm.box.width > 0 && wm.box.height > 0
   );
@@ -194,7 +190,7 @@ export async function generarCertificadoFinal(
     layout: {
       documentArea,
       watermarkAreas,
-      documentOpacity: 0.88,
+      documentOpacity: 1,
     },
   });
 

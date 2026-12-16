@@ -1,6 +1,6 @@
 // services/sellos-readiness.service.ts
 // Evalúa si las plantillas de sello están completas: deben tener su PDF subido
-// a MinIO (TEMPLATE_PDF_KEY) y su mapeo de caja (DOCUMENT_AREA).
+// al almacenamiento S3-compatible (TEMPLATE_PDF_KEY) y su mapeo de caja (DOCUMENT_AREA).
 import { PrismaClient } from '@prisma/client';
 
 export interface ResultadoSello {

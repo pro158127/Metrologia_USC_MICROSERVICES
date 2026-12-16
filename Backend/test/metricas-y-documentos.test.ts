@@ -6,6 +6,9 @@ import cotizacionesRoutes from '../src/routes/cotizaciones.routes.js';
 import { obtenerDatosReporte } from '../src/services/reportes.service.js';
 
 const fecha = new Date('2026-11-20T20:00:00Z');
+const autenticarConsulta = async (request: import('fastify').FastifyRequest) => {
+  request.user = { sub: '1', user: { permissions: { permisos: { cotizaciones: { consultar: true } } } } } as typeof request.user;
+};
 
 test('el perfil enlaza solo los códigos vigentes y deja los documentos anteriores en trazabilidad', async () => {
   const version = (id: number, ruta: string) => ({ ID_VERSION: id, VERSION: id, RUTA_URL: ruta, CREATED_AT: fecha });
@@ -18,7 +21,7 @@ test('el perfil enlaza solo los códigos vigentes y deja los documentos anterior
     ID_OT_RAIZ: 2, ID_OT_PADRE_FK: null, VERSION: id, CREATED_AT: fecha,
   });
   const app = Fastify();
-  app.decorate('authenticate', async () => {});
+  app.decorate('authenticate', autenticarConsulta);
   app.decorate('prisma', {
     cotizaciones: { findUnique: async () => ({ CODIGO_COTIZACION: 'COT-26-0001C' }) },
     seguimientos_comerciales: { findMany: async () => [{
@@ -109,7 +112,7 @@ test('el reporte cuenta grupos internos operativos y calcula la conversión con 
 
 test('las métricas del dashboard abarcan todas las cotizaciones y conservan la fecha de aprobación', async () => {
   const app = Fastify();
-  app.decorate('authenticate', async () => {});
+  app.decorate('authenticate', autenticarConsulta);
   app.decorate('prisma', {
     cotizaciones: { findMany: async (query: { take?: number }) => {
       assert.equal(query.take, undefined);
@@ -136,7 +139,7 @@ test('las métricas del dashboard abarcan todas las cotizaciones y conservan la 
 
 test('Seguimiento Comercial carga todas las cotizaciones cerradas con el origen registrado', async () => {
   const app = Fastify();
-  app.decorate('authenticate', async () => {});
+  app.decorate('authenticate', autenticarConsulta);
   app.decorate('prisma', {
     cotizaciones: { findMany: async (query: { take?: number; where: { ESTADO: string } }) => {
       assert.equal(query.take, undefined);

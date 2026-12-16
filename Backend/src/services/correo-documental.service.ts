@@ -10,6 +10,7 @@ const correoPorAccion = {
   ot_create: { tipo: 'crear_ot', asunto: 'Registro de Orden de Trabajo', adjunto: 'excel' },
   ot_update: { tipo: 'actualizacion_ordenes', asunto: 'Orden de Trabajo actualizada', adjunto: 'excel' },
   ot_actualizar: { tipo: 'actualizacion_ordenes', asunto: 'Orden de Trabajo actualizada', adjunto: 'excel' },
+  ot_update_instrumentos: { tipo: 'actualizacion_ordenes', asunto: 'Datos de instrumentos actualizados', adjunto: 'excel' },
 } as const;
 
 export function prepararCorreoDocumental(
@@ -21,8 +22,7 @@ export function prepararCorreoDocumental(
   if (job.tipo_entry !== 'prod' || !contexto || !job.action) return null;
   // Una OT hija es operativa para el laboratorio, pero el cliente recibe solo la maestra.
   const esHijaOT = job.tipo === 2 && contexto.idOtPadre != null;
-  if (esHijaOT &&
-      (job.action === 'ot_create' || job.action === 'ot_update' || job.action === 'ot_actualizar')) return null;
+  if (esHijaOT) return null;
   if (job.action === 'cot_create' && estado !== 'ENVIADA') return null;
   if (job.action === 'cot_update' && estado === 'BORRADOR') return null;
   if (!(job.action in correoPorAccion)) return null;
@@ -35,7 +35,8 @@ export function prepararCorreoDocumental(
     to: typeof contexto.emailDestino === 'string' ? contexto.emailDestino : '',
     subject: `${configuracion.asunto}: ${codigo ?? ''} - MetroSoft`,
     template_type: configuracion.tipo,
-    context_data: contextoCorreo,
+    context_data: job.action === 'ot_update_instrumentos'
+      ? { ...contextoCorreo, actualizacionInstrumentos: true, idGeneracion: job.id_job } : contextoCorreo,
     minio_links: adjunto ? [adjunto] : [],
     id_registro: job.id_registro,
     id_cotizacion: esOt ? job.id_cotizacion : job.id_registro,
@@ -53,9 +54,14 @@ export async function completarGeneracionDocumental(
   archivos: { excel?: string | null; url_pdf: string },
 ): Promise<void> {
   if (!job.id_job) throw new Error('Falta el registro de seguimiento del documento.');
+  if (job.action === 'ot_update_instrumentos' && (!contexto || !archivos.excel)) {
+    throw new Error('No se puede publicar el aviso de la OT sin su Excel vigente.');
+  }
   const completado = await tx.quote.updateMany({
     where: { id: job.id_job, status: { not: 'COMPLETED' } },
-    data: { status: 'COMPLETED', fileUrl: null, data: archivos },
+    data: { status: 'COMPLETED', fileUrl: null, data: {
+      ...archivos, tipoEntrada: job.tipo_entry, solicitante: job.id_usuario ?? null,
+    } },
   });
   if (!completado.count) return;
   const correo = prepararCorreoDocumental(job, estado, contexto, archivos);

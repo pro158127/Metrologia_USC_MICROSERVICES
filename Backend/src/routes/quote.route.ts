@@ -5,6 +5,8 @@ import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-
 // 2. Endpoint en Fastify con validación Zod
 import { urls_schema,url } from './schema-checkStatus.js';
 import { responseQuote } from './schema-checkStatus.js';
+import { AppError } from '../lib/errors.js';
+import { assertPermission } from '../lib/permissions.js';
 export default async function quoteStatusRoutes(fastify: FastifyInstance) {
 
     fastify.setValidatorCompiler(validatorCompiler);
@@ -21,6 +23,7 @@ export default async function quoteStatusRoutes(fastify: FastifyInstance) {
       },
     },
     async (request, reply) => {
+      assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
       // Zod y Fastify ya validaron y tiparon request.params automáticamente
       const { id } = request.params;
 
@@ -35,7 +38,12 @@ export default async function quoteStatusRoutes(fastify: FastifyInstance) {
       if (!quote) {
         return reply.code(404).send({ ok:false,error:"no se encontro la cola "});
       }
-      const typedData = quote.data as unknown as url;
+      const datos = quote.data as { solicitante?: number; generacion?: { payload?: { id_usuario?: number } } } | null;
+      const solicitante = datos?.solicitante ?? datos?.generacion?.payload?.id_usuario;
+      if (solicitante !== Number(request.user?.sub)) {
+        throw new AppError(403, 'No tienes permiso para consultar este trabajo.');
+      }
+      const typedData = (quote.data ?? {}) as unknown as url;
       return { 
         ok:true,
         urls:{excel:typedData.excel,

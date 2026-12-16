@@ -3,11 +3,11 @@ async function downloadFromPresignedUrl(
   fallbackName = 'archivo_descargado'
 ): Promise<boolean> {
   try {
-    // 1. Petición directa a MinIO
+    // 1. Petición directa al endpoint S3-compatible firmado.
     const response = await fetch(presignedUrl);
     
     if (!response.ok) {
-      console.error(`Error HTTP en MinIO: ${response.status} ${response.statusText}`);
+      console.error(`Error HTTP del almacenamiento de objetos: ${response.status} ${response.statusText}`);
       return false;
     }
 

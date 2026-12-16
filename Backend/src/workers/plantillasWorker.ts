@@ -8,6 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { readFile } from 'fs/promises';
 import { requiredEnv } from '../lib/env.js';
+import { registrarBitacora } from '../services/bitacora.service.js';
 
 const prisma = new PrismaClient();
 
@@ -226,7 +227,8 @@ export async function persistirTarifas(
 export async function procesarPlantillaJob(
   idVersion: number,
   rutaArchivoLocal: string,
-  mapeoConfig: object
+  mapeoConfig: object,
+  clientIp?: string,
 ): Promise<string> { // 🔥 Ahora retorna un string
   const response = await ejecutarParser(rutaArchivoLocal, mapeoConfig);
   const items = response.data ?? [];
@@ -234,6 +236,10 @@ export async function procesarPlantillaJob(
   // Retornamos el resultado de la transacción
   return await prisma.$transaction(
     async (tx) => {
+      const version = await tx.version_plantillas.findUniqueOrThrow({
+        where: { ID_VERSION_PLANTILLA: idVersion },
+        select: { VERSION: true, ID_PLANTILLA_FK: true, ID_USUARIO_CREADOR_FK: true, ESTADO: true },
+      });
       const cantidadCambios = await persistirTarifas(tx, items);
       
       const logMensaje = cantidadCambios === 0 
@@ -244,6 +250,23 @@ const versionActualizada = await tx.version_plantillas.update({
         where: { ID_VERSION_PLANTILLA: idVersion },
         data: { ESTADO: 'COMPLETADO', PROCESADO_EN: new Date(), ERROR_LOG: logMensaje },
         select: { ID_USUARIO_CREADOR_FK: true } // 🔥 Pedimos que nos devuelva el ID del dueño
+      });
+
+      await registrarBitacora(tx, {
+        action: 'IMPORT_TARIFFS',
+        tableName: 'tarifas',
+        recordId: `importacion-version-${idVersion}`,
+        userId: versionActualizada.ID_USUARIO_CREADOR_FK,
+        ip: clientIp,
+        details: {
+          templateVersionId: idVersion,
+          templateId: version.ID_PLANTILLA_FK,
+          templateVersion: version.VERSION,
+          rowsAffected: cantidadCambios,
+          statusBefore: version.ESTADO,
+          statusAfter: 'COMPLETADO',
+          source: 'catálogo importado desde plantilla Excel',
+        },
       });
 
       try {

@@ -3,6 +3,9 @@ import { PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { Readable } from 'stream';
 import { s3Client, BUCKET_NAME, streamToBuffer } from '../lib/s3Client.js';
 import { AppError } from '../lib/errors.js';
+import { randomUUID } from 'node:crypto';
+import { autorizarDocumento } from '../services/documento-acceso.service.js';
+import { validarArchivo } from '../lib/validar-archivo.js';
 
 const ALLOWED_MIMETYPES = ['application/pdf'];
 
@@ -19,10 +22,11 @@ export default async function pdfRoutes(fastify: FastifyInstance) {
     }
 
     const buffer = await data.toBuffer();
+    await validarArchivo(buffer, data.mimetype, data.filename, ALLOWED_MIMETYPES);
     const customFileName = (data.fields?.nombreArchivo as any)?.value;
     const fileName = customFileName || data.filename;
 
-    const s3Key = `documentos/pdf/${Date.now()}_${fileName}`;
+    const s3Key = `documentos/usuario-${Number(request.user?.sub)}/${randomUUID()}_${String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
     const uploadCommand = new PutObjectCommand({
       Bucket: BUCKET_NAME,
@@ -51,9 +55,10 @@ export default async function pdfRoutes(fastify: FastifyInstance) {
     const rutaUrl = (request.params as any)['*'];
 
     if (!rutaUrl) throw new AppError(400, 'Ruta de archivo no proporcionada');
+    await autorizarDocumento(fastify.prisma, request, rutaUrl);
 
     try {
-      console.log('Intentando recuperar PDF desde MinIO con ruta:', rutaUrl);
+      console.log('Intentando recuperar PDF desde almacenamiento de objetos con ruta:', rutaUrl);
       const getCommand = new GetObjectCommand({
         Bucket: BUCKET_NAME,
         Key: rutaUrl,

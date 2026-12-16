@@ -1,12 +1,14 @@
 // routes/certificate-generator.routes.ts
 // Encola la generación asíncrona de certificados (plantilla + documento + sellos).
 // El trabajo real se ejecuta en workers/certificatePdf.worker.ts para no bloquear
-// el Event Loop de la API (pdf-lib + IO de MinIO).
+// el Event Loop de la API (pdf-lib + almacenamiento de objetos).
 import { FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 import { getCertificatePdfQueue } from '../lib/queue/queue.js';
+import { assertPermission } from '../lib/permissions.js';
+import { autorizarDocumento } from '../services/documento-acceso.service.js';
 
 const areaBoxSchema = z.object({
   x: z.number().min(0).max(100),
@@ -47,6 +49,12 @@ export default async function certificateGeneratorRoutes(fastify: FastifyInstanc
     },
     async (request, reply) => {
       const body = request.body;
+      assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
+      if (/^https?:/i.test(body.templatePdfKeyOrUrl) || /^https?:/i.test(body.documentPdfKeyOrUrl)) {
+        throw new AppError(400, 'Usa archivos registrados en el almacenamiento de la plataforma.');
+      }
+      await autorizarDocumento(fastify.prisma, request, body.templatePdfKeyOrUrl);
+      await autorizarDocumento(fastify.prisma, request, body.documentPdfKeyOrUrl);
       const usuarioId = Number(request.user?.sub ?? 0) || undefined;
 
       const queue = getCertificatePdfQueue();
@@ -75,10 +83,14 @@ export default async function certificateGeneratorRoutes(fastify: FastifyInstanc
       schema: { params: jobParamsSchema },
     },
     async (request) => {
+      assertPermission(request, 'administracion', 'configurar_plantillas_documentos');
       const queue = getCertificatePdfQueue();
       const job = await queue.getJob(request.params.jobId);
 
       if (!job) throw new AppError(404, 'Job no encontrado');
+      if (job.data.tipo !== 'compose' || job.data.usuarioId !== Number(request.user?.sub)) {
+        throw new AppError(403, 'No tienes permiso para consultar este trabajo.');
+      }
 
       const state = await job.getState();
 
